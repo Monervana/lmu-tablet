@@ -11,7 +11,7 @@ class VJoy:
         if not os.path.exists(dll_path):
             raise FileNotFoundError(
                 f"Nem talalhato a vJoy: {dll_path}\n"
-                "Telepitsd a vJoy-t, vagy javitsd az utvonalat a beallitasok.ini-ben."
+                "Telepitsd a vJoy-t, vagy javitsd az utvonalat a gombok.ini-ben."
             )
         self._dll = ctypes.WinDLL(dll_path)
         self._id = device_id

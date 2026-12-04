@@ -4,8 +4,8 @@ A Le Mans Ultimate "LMU_Data" shared memory-jabol olvas (csak olvasas), es a
 helyi halozaton elerheto weboldalra kuldi. Fulek: Verseny, Strategia,
 Gumi & palya, G-ero, Gombok, Naplo.
 
-Onalloan:      py telemetria.py      (vagy _eszkozok\\csak_kijelzo.bat) - ilyenkor nincs gombnyomas
-A MIDI appbol:  a SimRacing_MIDI.pyw automatikusan elinditja, gombokkal egyutt.
+Inditas: a gyokerben levo LMU_Tablet.pyw (main.py). Ez a modul csak a
+telemetriat es a webszervert adja; a gombokat a gombok.py kezeli.
 
 Tableten:  http://<a gep IP-cime>:8397/      Proba jatek nelkul:  ...:8397/?demo
 """
@@ -22,8 +22,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UI_DIR = os.path.join(HERE, "ui", "g")
-LOG_DIR = os.path.join(HERE, "naplo")
+UI_DIR = os.path.join(HERE, "web")
+LOG_DIR = os.path.join(os.path.dirname(HERE), "naplo")   # a projekt gyokereben
 PORT = 8397
 FAST_HZ = 30          # G-ero, pedalok, delta
 SLOW_HZ = 4           # minden mas
@@ -63,6 +63,7 @@ TI = {
 TI_TEXT = {"car": (32, 64), "track": (96, 64), "model": (796, 30),
            "cmpF": (620, 18), "cmpR": (638, 18)}
 # TelemWheelV01
+# mWear: az LMU-ban a MARADEK gumi aranya (1.0 = uj) - valos naplobol ellenorizve
 TW = {"brakeT": (24, "<d"), "press": (120, "<d"), "wear": (152, "<d"), "flat": (177, "<?"),
       "carcass": (204, "<d"), "optimal": (236, "<f")}
 # ScoringInfoV01
@@ -246,7 +247,7 @@ class FakeReader:
         for k in range(4):
             base = 86 + 6 * math.sin(et / 9 + k) + (4 if k == 2 else 0)
             tw.append({"brakeT": 420 + 250 * brake + 30 * math.sin(et / 3 + k), "press": 171.5 + k * 0.6,
-                       "wear": wear[k], "flat": False, "carcass": base - 4 + min(0, (et - 30) / 4),
+                       "wear": 1 - wear[k], "flat": False, "carcass": base - 4 + min(0, (et - 30) / 4),
                        "optimal": 88.0, "surf": [base + 4, base + 1, base - 2], "inner": [base] * 3})
         return {
             "lap": laps + 1, "et": et, "lapStart": et - frac * lt, "gear": max(2, min(6, round(spd / 42))),
@@ -390,11 +391,13 @@ class RaceModel:
     def lap_record(self, a, b, t):
         rec = {"fuel_used": a["fuel"] - b["fuel"], "fuel_left": b["fuel"],
                "ve_used": (a["ve"] - b["ve"]) if a["ve"] is not None else None, "ve_left": b["ve"],
-               "wear_used": [(wb - wa) * 100 for wa, wb in zip(a["wear"], b["wear"])],
-               "wear_left": [(1 - w) * 100 for w in b["wear"]],
+               "wear_used": [(wa - wb) * 100 for wa, wb in zip(a["wear"], b["wear"])],
+               "wear_left": [w * 100 for w in b["wear"]],
                "press": [round(w["press"], 1) for w in t["wheels"]],
                "carcass": [round(w["carcass"], 1) for w in t["wheels"]],
                **self.settings(t), **self.flags}
+        if all(w["press"] == 0 for w in t["wheels"]):
+            rec["pit"] = True           # garazs / ujraindulas: nincs ervenyes adat
         if rec["fuel_used"] < -0.5 or (rec["ve_used"] or 0) < -1:
             rec["refuel"] = True        # tankolas volt a korben
             rec["pit"] = True
@@ -707,7 +710,7 @@ class Telemetry:
         wheels = []
         for w, wpl in zip(t["wheels"], (m.strategy_cache or {}).get("wearPerLap") or [None] * 4):
             wheels.append({"surf": [round(x, 1) for x in w["surf"]], "carcass": round(w["carcass"], 1),
-                           "press": round(w["press"], 1), "wear": round((1 - w["wear"]) * 100, 1),
+                           "press": round(w["press"], 1), "wear": round(w["wear"] * 100, 1),
                            "brake": round(w["brakeT"], 0), "opt": round(w["optimal"], 1),
                            "flat": w["flat"], "wpl": wpl})
         strat = m.strategy(t, sc, me)
@@ -738,6 +741,10 @@ class Telemetry:
                         "wetMax": round(sc["wetMax"] * 100), "grip": sc["grip"]},
             "strat": strat,
         }
+
+    def tablet_count(self):
+        with self.lock:
+            return len(self.clients)
 
     def demo(self):
         """Kulon, szimulalt peldany a ?demo-hoz (elso keresre indul)."""
@@ -879,30 +886,10 @@ def lan_ip():
         return "127.0.0.1"
 
 
-def buttons_from_config(data, available):
-    """A beallitasok.ini padjei es tekeroi -> a Gombok ful."""
-    items = []
-    for d in data.get("padek", []):
-        items.append({"kind": "pad", "nev": d["nev"], "gombok": [int(d["gomb"])]})
-    for d in data.get("tekerok", []):
-        if d["nev"].strip().lower() in ("szabad", ""):
-            continue
-        items.append({"kind": "knob", "nev": d["nev"], "gombok": [int(d["gomb_le"]), int(d["gomb_fel"])]})
-    return {"available": available, "items": items}
-
-
 if __name__ == "__main__":
+    # hibakereseshez: csak kijelzo, gombok nelkul (rendes inditas: LMU_Tablet.pyw)
     tel = Telemetry(on_status=lambda ok, text: print(time.strftime("%H:%M:%S"), "LMU:", text))
-    try:
-        import motor
-        cfg = motor.load_data()
-        tel.buttons_cb = lambda: buttons_from_config(cfg, False)
-    except Exception:
-        pass
-    url = tel.start()
-    print("Verseny-kijelző fut. Nyisd meg a tableten:  " + url)
-    print("(Próba játék nélkül:  " + url + "?demo)   Kilépés: Ctrl+C")
-    print("A Gombok fül csak a MIDI appból indítva működik.")
+    print("Kijelzo: " + tel.start() + "   (Ctrl+C: kilepes)")
     try:
         while True:
             time.sleep(1)

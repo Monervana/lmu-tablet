@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>LMU Tablet</title>
+<style>
+:root { --text:#eef1f6; --muted:#9aa3b2; --edge:rgba(255,255,255,.16); --edge-hi:rgba(255,255,255,.32); --red:#ff4d4f; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text);
+  background: radial-gradient(900px 700px at 20% 0%, #1b2440 0%, #0d111c 55%, #07090f 100%); user-select: none; }
+body { padding: 14px 16px 16px; }
+.blob { position: fixed; border-radius: 50%; filter: blur(80px); z-index: -1; pointer-events: none; }
+.b1 { width: 360px; height: 360px; background: #c62828; top: 30px; left: -140px; opacity: .3; }
+.b2 { width: 320px; height: 320px; background: #3f51b5; top: 50%; right: -120px; opacity: .5; }
+.glass { background: linear-gradient(150deg, rgba(255,255,255,.12), rgba(255,255,255,.07) 45%, rgba(255,255,255,.03));
+  border: 1px solid var(--edge); border-top-color: var(--edge-hi); border-radius: 18px; backdrop-filter: blur(18px);
+  box-shadow: 0 18px 50px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12); padding: 14px 18px; margin-bottom: 12px; }
+.lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; color: var(--muted); text-transform: uppercase; }
+h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pill { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.08); border: 1px solid var(--edge); color: var(--muted); white-space: nowrap; }
+.pill.ok { background: rgba(54,208,122,.18); color: #9ff0c1; border-color: rgba(54,208,122,.45); }
+.pill.warn { background: rgba(255,165,58,.18); color: #ffd19a; border-color: rgba(255,165,58,.45); }
+.pill.bad { background: rgba(255,77,79,.18); color: #ffb3b4; border-color: rgba(255,77,79,.45); }
+.url { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.url b { font-size: 30px; font-weight: 800; letter-spacing: .2px; user-select: text; }
+.hint { font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.hint code { color: #dfe4ee; background: rgba(0,0,0,.3); padding: 1px 6px; border-radius: 6px; user-select: text; }
+.err { color: #ffb3b4; font-weight: 600; margin-top: 8px; }
+.btn { font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); cursor: pointer; padding: 6px 12px; border-radius: 10px;
+  border: 1px solid var(--edge); border-top-color: var(--edge-hi); background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); }
+.btn:active { transform: scale(.96); }
+.btn.hit { background: rgba(54,208,122,.45); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 10px; }
+.b { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 10px; background: rgba(0,0,0,.2); font-size: 13px; }
+.b .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b .v { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.b .btn { padding: 3px 9px; font-size: 12px; }
+.stats { display: flex; gap: 22px; margin-top: 6px; flex-wrap: wrap; }
+.stats div { display: flex; flex-direction: column; gap: 2px; }
+.stats b { font-size: 18px; }
+#log { height: 130px; overflow-y: auto; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11.5px; line-height: 1.5; color: #c9d0dc; user-select: text; margin-top: 6px; }
+#log .t { color: var(--muted); margin-right: 8px; }
+#log .w { color: #ffcf8a; }
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div>
+<div class="top">
+  <h1>LMU Tablet</h1>
+  <div class="pills">
+    <span id="p-lmu" class="pill">LMU: –</span>
+    <span id="p-vjoy" class="pill">vJoy: –</span>
+    <span id="p-tab" class="pill">Tablet: –</span>
+  </div>
+</div>
+
+<div class="glass">
+  <span class="lbl">Nyisd meg a tablet Chrome böngészőjében</span>
+  <div class="url"><b id="url">…</b><button class="btn" id="copy">Másolás</button></div>
+  <div id="err" class="err"></div>
+  <div class="hint">Képernyő ébren tartása akkuról: a tableten <code>chrome://flags</code> → „Insecure origins treated as secure” →
+    írd be: <code id="flag-url">…</code> → Enabled → Relaunch. Ezután a ⛶ gomb zölden világít.</div>
+</div>
+
+<div class="glass">
+  <span class="lbl">Session</span>
+  <div class="stats">
+    <div><span class="lbl">Pálya · autó</span><b id="s-sess">–</b></div>
+    <div><span class="lbl">Rögzített kör</span><b id="s-laps">0</b></div>
+  </div>
+  <div class="row" style="margin-top:8px"><span class="hint" id="s-csv" style="margin:0">A körök a naplo\ mappába mentődnek.</span>
+    <button class="btn" id="open-log">Napló mappa</button></div>
+</div>
+
+<div class="glass">
+  <div class="row"><span class="lbl">Gombok · vJoy-sorszám</span>
+    <span><button class="btn" id="vjoy-retry">vJoy újra</button> <button class="btn" id="open-ini">Szerkesztés</button> <button class="btn" id="reload">Újratöltés</button></span></div>
+  <div class="grid" id="buttons"></div>
+  <div class="hint">Az LMU-ban a Controls menüben kösd a funkciót: kattints a hozzárendelésre, majd nyomd meg itt a „Teszt”-et vagy a tableten a gombot.</div>
+</div>
+
+<div class="glass">
+  <span class="lbl">Napló</span>
+  <div id="log"></div>
+</div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const post = (p, b) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) }).then((r) => r.json());
+let btnKey = "", logLen = 0;
+
+function render(s) {
+  $("#url").textContent = s.url || "–";
+  $("#flag-url").textContent = s.url ? s.url.replace(/\/$/, "") : "…";
+  $("#err").textContent = s.error || "";
+  const lmu = $("#p-lmu"); lmu.textContent = "LMU: " + s.lmu.text; lmu.className = "pill " + (s.lmu.cls || "");
+  const vj = $("#p-vjoy"); vj.textContent = "vJoy: " + (s.vjoy.ok ? "OK" : s.vjoy.ok === false ? "hiba" : "–");
+  vj.className = "pill " + (s.vjoy.ok ? "ok" : s.vjoy.ok === false ? "bad" : ""); vj.title = s.vjoy.text;
+  const tb = $("#p-tab"); tb.textContent = s.tablets ? `Tablet: ${s.tablets} csatlakozva` : "Tablet: nincs";
+  tb.className = "pill " + (s.tablets ? "ok" : "");
+  $("#s-sess").textContent = s.session || "–";
+  $("#s-laps").textContent = s.laps;
+  $("#s-csv").textContent = s.csv ? "Mentve: naplo\\" + s.csv : "A körök a naplo\\ mappába mentődnek.";
+  const key = JSON.stringify(s.buttons) + s.vjoy.ok;
+  if (key !== btnKey) {
+    btnKey = key;
+    const rows = [];
+    for (const it of s.buttons) {
+      const names = it.kind === "knob" ? [["−", it.gombok[0]], ["+", it.gombok[1]]] : [["", it.gombok[0]]];
+      for (const [sign, g] of names) {
+        const r = el("div", "b");
+        r.append(el("span", "n", it.nev + (sign ? " " + sign : "")), el("span", "v", "#" + g));
+        const b = el("button", "btn", "Teszt");
+        b.disabled = !s.vjoy.ok;
+        b.onclick = async () => { const j = await post("/api/test", { gomb: g }); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 200); if (!j.ok) b.textContent = "hiba"; };
+        r.append(b);
+        rows.push(r);
+      }
+    }
+    $("#buttons").replaceChildren(...rows);
+  }
+  if (s.logs.length !== logLen || logLen === 80) {
+    logLen = s.logs.length;
+    const box = $("#log");
+    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    box.replaceChildren(...s.logs.map((l) => { const d = el("div", /FIGYELEM|hiba|foglalt|vJoy:/i.test(l.text) ? "w" : ""); d.append(el("span", "t", l.time), document.createTextNode(l.text)); return d; }));
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+}
+
+async function poll() {
+  try { render(await (await fetch("/api/status")).json()); } catch (e) { /* - */ }
+  setTimeout(poll, 1000);
+}
+$("#copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#url").textContent);
+$("#reload").onclick = () => post("/api/reload").then(() => { btnKey = ""; });
+$("#vjoy-retry").onclick = () => post("/api/vjoy").then(() => { btnKey = ""; });
+$("#open-ini").onclick = () => post("/api/open-ini");
+$("#open-log").onclick = () => post("/api/open-log");
+poll();
+</script>
+</body>
+</html>
