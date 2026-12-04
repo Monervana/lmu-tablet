@@ -30,6 +30,7 @@ const Fmt = {
 
 const App = {
   DEMO: /[?&]demo\b/.test(location.search),
+  VIEW: /^\/v\//.test(location.pathname),   // tavoli nezo (Cloudflare link): csak olvasas
   modules: [],
   live: false,
   slow: null,
@@ -38,6 +39,11 @@ const App = {
   register(m) { this.modules.push(m); },
 
   start() {
+    if (this.VIEW) {   // a nezok nem nyomhatnak gombot: a Gombok ful ki sem kerul
+      $('#tabs button[data-tab="buttons"]').remove();
+      $('.page[data-page="buttons"]').remove();
+      document.title = "LMU élő – néző";
+    }
     try { this.tab = localStorage.getItem("tab") || "race"; } catch (e) { /* - */ }
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => this.show(b.dataset.tab)));
     this.show(this.tab, true);
@@ -81,6 +87,7 @@ const App = {
 
   // --- kapcsolat
   connect() {
+    if (this.VIEW) { this.poll(); return; }
     const es = new EventSource(this.DEMO ? "/stream?demo" : "/stream");
     es.onmessage = (e) => {
       let m;
@@ -89,6 +96,28 @@ const App = {
     };
     es.onerror = () => { this.setStatus("nincs kapcsolat a PC-vel", "bad"); this.setLive(false); };
   },
+  // tavoli nezo: lekerdezes ~10/s (a Cloudflare gyors alagut nem engedi az SSE-t)
+  async poll() {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let since = 0, fails = 0;
+    for (;;) {
+      const t0 = performance.now();
+      try {
+        const r = await fetch(`api/snap?since=${since}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(String(r.status));
+        const j = await r.json();
+        since = j.seq;
+        for (const m of j.msgs) this.handle(m);
+        fails = 0;
+      } catch (e) {
+        if (++fails >= 3) { this.setStatus("nincs kapcsolat", "bad"); this.setLive(false); }
+        await sleep(1000);
+        continue;
+      }
+      await sleep(Math.max(0, 100 - (performance.now() - t0)));
+    }
+  },
+
   handle(m) {
     if (m.t === "state") {
       const map = { live: ["élő", "ok"], pause: ["szünet", "warn"], off: ["nem fut", "bad"] };
@@ -114,7 +143,7 @@ const App = {
   },
   setStatus(text, cls) {
     const p = $("#status");
-    p.textContent = "LMU: " + text;
+    p.textContent = (this.VIEW ? "NÉZŐ · " : "LMU: ") + text;
     p.className = "pill" + (cls ? " " + cls : "");
   },
   setLive(on) {

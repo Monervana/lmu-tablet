@@ -32,6 +32,8 @@ h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
   border: 1px solid var(--edge); border-top-color: var(--edge-hi); background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); }
 .btn:active { transform: scale(.96); }
 .btn.hit { background: rgba(54,208,122,.45); }
+.btn.primary { background: linear-gradient(160deg, rgba(255,77,79,.55), rgba(198,40,40,.35)); border-color: rgba(255,120,120,.5); }
+.url b.small { font-size: 15px; font-weight: 700; word-break: break-all; color: #cfe3ff; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 10px; }
 .b { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 10px; background: rgba(0,0,0,.2); font-size: 13px; }
@@ -63,6 +65,17 @@ h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
   <div id="err" class="err"></div>
   <div class="hint">Képernyő ébren tartása akkuról: a tableten <code>chrome://flags</code> → „Insecure origins treated as secure” →
     írd be: <code id="flag-url">…</code> → Enabled → Relaunch. Ezután a ⛶ gomb zölden világít.</div>
+</div>
+
+<div class="glass" id="share-card">
+  <div class="row"><span class="lbl">Megosztás a haveroknak (Discord) · csak nézés, gombok nélkül</span>
+    <span class="pill" id="p-share">ki</span></div>
+  <div class="url" id="share-row" style="display:none"><b id="share-link" class="small"></b><button class="btn" id="share-copy">Másolás</button></div>
+  <div class="row" style="margin-top:10px">
+    <span class="hint" id="share-hint" style="margin:0">Ingyenes Cloudflare link: a nézőknek csak meg kell nyitniuk böngészőben. Minden indításnál új link.</span>
+    <span style="white-space:nowrap"><button class="btn" id="share-new" style="display:none">Új link</button> <button class="btn primary" id="share-btn">Megosztás indítása</button></span>
+  </div>
+  <div id="share-err" class="err"></div>
 </div>
 
 <div class="glass">
@@ -103,6 +116,16 @@ function render(s) {
   vj.className = "pill " + (s.vjoy.ok ? "ok" : s.vjoy.ok === false ? "bad" : ""); vj.title = s.vjoy.text;
   const tb = $("#p-tab"); tb.textContent = s.tablets ? `Tablet: ${s.tablets} csatlakozva` : "Tablet: nincs";
   tb.className = "pill " + (s.tablets ? "ok" : "");
+  const sh = s.share, ps = $("#p-share");
+  const st = { off: ["ki", ""], starting: ["indul…", "warn"], on: [`él · ${sh.viewers} néző`, "ok"], error: ["hiba", "bad"] }[sh.state] || ["–", ""];
+  ps.textContent = st[0]; ps.className = "pill " + st[1];
+  $("#share-row").style.display = sh.link ? "flex" : "none";
+  $("#share-link").textContent = sh.link || "";
+  $("#share-btn").textContent = sh.state === "off" || sh.state === "error" ? "Megosztás indítása" : "Megosztás leállítása";
+  $("#share-btn").dataset.on = sh.state === "off" || sh.state === "error" ? "1" : "0";
+  $("#share-btn").disabled = !sh.exe;
+  $("#share-new").style.display = sh.link ? "" : "none";
+  $("#share-err").textContent = sh.error || (sh.exe ? "" : "Hiányzik a tablet\\cloudflared.exe.");
   $("#s-sess").textContent = s.session || "–";
   $("#s-laps").textContent = s.laps;
   $("#s-csv").textContent = s.csv ? "Mentve: naplo\\" + s.csv : "A körök a naplo\\ mappába mentődnek.";
@@ -138,6 +161,9 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 $("#copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#url").textContent);
+$("#share-copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#share-link").textContent);
+$("#share-btn").onclick = () => post("/api/share", { on: $("#share-btn").dataset.on === "1" });
+$("#share-new").onclick = () => post("/api/share-new");
 $("#reload").onclick = () => post("/api/reload").then(() => { btnKey = ""; });
 $("#vjoy-retry").onclick = () => post("/api/vjoy").then(() => { btnKey = ""; });
 $("#open-ini").onclick = () => post("/api/open-ini");

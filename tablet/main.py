@@ -5,6 +5,7 @@ Inditas: dupla kattintas a gyokerben levo LMU_Tablet.pyw-re.
 - a PC-n egy kis allapotablak nyilik (cim, LMU, vJoy, tabletek, gombteszt);
   az ablak bezarasakor a program kilep.
 """
+import atexit
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ sys.path.insert(0, HERE)
 LOGFILE = os.path.join(HERE, "hiba.log")
 
 import gombok      # noqa: E402
+import nezo        # noqa: E402
 import telemetria  # noqa: E402
 
 PC_DIR = os.path.join(HERE, "pc")
@@ -37,6 +39,9 @@ class App:
         self.tel = telemetria.Telemetry(on_status=self.on_lmu)
         self.tel.buttons_cb = self.buttons.web_config
         self.tel.press_cb = self.buttons.press
+        self.viewer = nezo.Viewer(self.tel, telemetria.UI_DIR)
+        self.tunnel = nezo.Tunnel(log=self.log)
+        self.viewer_error = None
 
     def log(self, text):
         self.logs = (self.logs + [{"time": time.strftime("%H:%M:%S"), "text": text}])[-80:]
@@ -54,6 +59,16 @@ class App:
             self.tel_error = (f"A {telemetria.PORT} port foglalt – fut már egy másik példány "
                               f"(vagy a régi MIDI+tablet verzió)? ({e})")
             self.log(self.tel_error)
+        try:
+            self.viewer.start()
+        except OSError as e:
+            self.viewer_error = f"A nézői szerver nem indult (a {nezo.VIEW_PORT} port foglalt?): {e}"
+            self.log(self.viewer_error)
+
+    def share_link(self):
+        if self.tunnel.url:
+            return f"{self.tunnel.url}/v/{self.viewer.token}/"
+        return None
 
     def status(self):
         m = self.tel.model
@@ -65,6 +80,9 @@ class App:
             "csv": os.path.basename(m.csv_path) if m.csv_path else None,
             "session": m.key.replace("|", " · ") if m.key else None,
             "buttons": self.buttons.items, "logs": self.logs,
+            "share": {"state": self.tunnel.state, "link": self.share_link(),
+                      "error": self.viewer_error or self.tunnel.error,
+                      "viewers": self.viewer.viewers(), "exe": bool(nezo.Tunnel.find_exe())},
         }
 
 
@@ -116,6 +134,17 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 ok = False
             return self.send_json({"ok": ok})
+        if self.path == "/api/share":
+            if body.get("on"):
+                ok = not APP.viewer_error and APP.tunnel.start()
+            else:
+                APP.tunnel.stop()
+                ok = True
+            return self.send_json({"ok": bool(ok)})
+        if self.path == "/api/share-new":
+            APP.viewer.new_token()
+            APP.log("Megosztás: új link – a régi link már nem működik.")
+            return self.send_json({"ok": True})
         if self.path == "/api/reload":
             APP.buttons.reload()
             return self.send_json({"ok": True})
@@ -165,6 +194,7 @@ def watchdog(server):
         last = APP.last_poll
         if (last is None and time.time() - APP.started > 90) or (last and time.time() - last > 6):
             APP.buttons.close()
+            APP.tunnel.stop()
             server.shutdown()
             return
 
@@ -172,6 +202,7 @@ def watchdog(server):
 def main():
     global APP
     APP = App()
+    atexit.register(APP.tunnel.stop)   # a cloudflared ne maradjon futva
     APP.start()
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True

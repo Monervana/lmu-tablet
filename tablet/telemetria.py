@@ -571,6 +571,9 @@ class Telemetry:
         self.url = None
         self.last_slow = None
         self.last_laps_sent = -1
+        # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
+        self.latest = {}
+        self.seq = 0
 
     # --- olvasas
     def loop(self):
@@ -742,6 +745,12 @@ class Telemetry:
             "strat": strat,
         }
 
+    def snapshot(self, since):
+        """A `since` sorszam ota valtozott uzenetek (tipusonkent a legujabb)."""
+        with self.lock:
+            msgs = sorted((seq, m) for seq, m in self.latest.values() if seq > since)
+            return self.seq, [m for _, m in msgs]
+
     def tablet_count(self):
         with self.lock:
             return len(self.clients)
@@ -757,6 +766,8 @@ class Telemetry:
     def broadcast(self, obj):
         msg = dumps(obj)
         with self.lock:
+            self.seq += 1
+            self.latest[obj.get("t")] = (self.seq, msg)
             for q in self.clients:
                 if q.qsize() < 40:   # lassu kliens: inkabb eldobjuk
                     q.put(msg)

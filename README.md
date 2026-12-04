@@ -20,9 +20,20 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   „Insecure origins treated as secure” → `http://<PC IP>:8397` → Enabled → Relaunch.
   Utána teljes képernyőn (⛶) a kijelző nem alszik el.
 
+## Megosztás a haveroknak (Discord)
+- A PC-s ablakban „Megosztás indítása”: pár másodperc múlva megjelenik egy
+  `https://….trycloudflare.com/v/<titkos-kód>/` link – ezt kell elküldeni.
+- A nézőknek semmit nem kell telepíteniük, csak megnyitják böngészőben; ugyanazokat a
+  füleket látják, de **gombok nélkül** (csak olvasás). Ingyenes, fiók nem kell.
+- Minden indításnál új link; az „Új link” gomb azonnal érvényteleníti a régit.
+- A Cloudflare ingyenes gyors alagútja tesztelésre való, üzemidő-garancia nélkül.
+- Működés: `tablet\cloudflared.exe` (hivatalos Cloudflare program, 2026.10.7, SHA256
+  ellenőrizve) ↔ a gépen belüli nézői szerver (127.0.0.1:8398, csak a titkos kóddal).
+
 ## Mappák
 - `tablet\` – `main.py` (indítás, PC-s ablak), `telemetria.py` (LMU shared memory, stratégia,
-  webszerver), `gombok.py` + `gombok.ini` (vJoy), `web\` (a tablet felülete), `pc\` (a PC-s ablak)
+  webszerver), `gombok.py` + `gombok.ini` (vJoy), `nezo.py` (nézői szerver + Cloudflare alagút),
+  `web\` (a tablet felülete), `pc\` (a PC-s ablak)
 - `midi\` – a MIDI kontroller programja és beállításai (`beallitasok.ini`), `midi_figyelo.bat`
 - `naplo\` – körnaplók (nincs verziókövetésben)
 - `_regi\` – archívum (nincs verziókövetésben)

@@ -5,3 +5,5 @@ hiba.log
 naplo/
 # archivum (a verziokat mostantol a git koveti)
 _regi/
+# a cloudflared.exe nagy binaris (a hivatalos Cloudflare kiadasbol), nem verziozzuk
+tablet/cloudflared.exe
