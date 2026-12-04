@@ -1,0 +1,170 @@
+"use strict";
+// Kozos resz: kapcsolat, fulek, lapozas, figyelmezteto savok, segedfuggvenyek.
+
+const $ = (s, root) => (root || document).querySelector(s);
+const $$ = (s, root) => Array.from((root || document).querySelectorAll(s));
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+const Fmt = {
+  lap(s) {
+    if (s == null || !isFinite(s) || s <= 0) return "–:–";
+    const m = Math.floor(s / 60);
+    const r = s - m * 60;
+    return m > 0 ? `${m}:${r.toFixed(2).padStart(5, "0")}` : r.toFixed(2);
+  },
+  sec(s, d = 2) { return s == null || !isFinite(s) ? "–" : s.toFixed(d); },
+  signed(s, d = 2) { return s == null || !isFinite(s) ? "–" : (s > 0 ? "+" : s < 0 ? "−" : "±") + Math.abs(s).toFixed(d); },
+  clock(s) {
+    if (s == null || !isFinite(s) || s < 0) return "–";
+    s = Math.floor(s);
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+  },
+  num(v, d = 1) { return v == null || !isFinite(v) ? "–" : v.toFixed(d); },
+};
+
+const App = {
+  DEMO: /[?&]demo\b/.test(location.search),
+  modules: [],
+  live: false,
+  slow: null,
+  tab: "race",
+
+  register(m) { this.modules.push(m); },
+
+  start() {
+    try { this.tab = localStorage.getItem("tab") || "race"; } catch (e) { /* - */ }
+    $$("#tabs button").forEach((b) => b.addEventListener("click", () => this.show(b.dataset.tab)));
+    this.show(this.tab, true);
+    this.swipe();
+    $("#btn-fs").addEventListener("click", () => this.fullscreen());
+    this.modules.forEach((m) => m.init && m.init());
+    this.connect();
+    Ebren.init();
+    const loop = (now) => { this.modules.forEach((m) => m.frame && m.frame(now)); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  },
+
+  // --- fulek
+  show(tab, instant) {
+    if (!$(`.page[data-page="${tab}"]`)) tab = "race";
+    this.tab = tab;
+    try { localStorage.setItem("tab", tab); } catch (e) { /* - */ }
+    $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+    $$(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === tab));
+    const btn = $(`#tabs button[data-tab="${tab}"]`);
+    if (btn && !instant) btn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    this.modules.forEach((m) => m.onShow && m.onShow(tab));
+  },
+  swipe() {
+    const tabs = $$("#tabs button").map((b) => b.dataset.tab);
+    let x0 = null, y0 = 0, t0 = 0;
+    const pages = $("#pages");
+    pages.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1 || e.target.closest("canvas, .log-wrap, select, .tbtn")) { x0 = null; return; }
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+    }, { passive: true });
+    pages.addEventListener("touchend", (e) => {
+      if (x0 == null) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
+      const i = tabs.indexOf(this.tab) + (dx < 0 ? 1 : -1);
+      if (i >= 0 && i < tabs.length) this.show(tabs[i]);
+    }, { passive: true });
+  },
+
+  // --- kapcsolat
+  connect() {
+    const es = new EventSource(this.DEMO ? "/stream?demo" : "/stream");
+    es.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      this.handle(m);
+    };
+    es.onerror = () => { this.setStatus("nincs kapcsolat a PC-vel", "bad"); this.setLive(false); };
+  },
+  handle(m) {
+    if (m.t === "state") {
+      const map = { live: ["élő", "ok"], pause: ["szünet", "warn"], off: ["nem fut", "bad"] };
+      const [txt, cls] = map[m.s] || map.off;
+      this.setStatus(this.DEMO ? "DEMO" : txt, this.DEMO ? "warn" : cls);
+      this.setLive(m.s === "live");
+      return;
+    }
+    if (m.t === "tel") {
+      if (!this.live) { this.setStatus(this.DEMO ? "DEMO" : "élő", this.DEMO ? "warn" : "ok"); this.setLive(true); }
+      this.modules.forEach((x) => x.onFast && x.onFast(m));
+      return;
+    }
+    if (m.t === "slow") {
+      this.slow = m;
+      const s = [m.car, m.track].filter(Boolean).join(" · ");
+      if ($("#session").textContent !== s) $("#session").textContent = s;
+      this.banners(m);
+      this.modules.forEach((x) => x.onSlow && x.onSlow(m));
+      return;
+    }
+    if (m.t === "laps") { this.modules.forEach((x) => x.onLaps && x.onLaps(m)); return; }
+  },
+  setStatus(text, cls) {
+    const p = $("#status");
+    p.textContent = "LMU: " + text;
+    p.className = "pill" + (cls ? " " + cls : "");
+  },
+  setLive(on) {
+    this.live = on;
+    this.modules.forEach((m) => m.onLive && m.onLive(on));
+    if (!on) $("#banners").replaceChildren();
+  },
+
+  // --- figyelmezteto savok (minden fulon latszanak)
+  banners(m) {
+    const out = [];
+    const f = m.flags || {};
+    if (f.fcy) out.push(["fcy", "SAFETY CAR / FCY", "teljes pálya sárga"]);
+    const sy = (f.sectorYellow || []).map((y, i) => (y ? "S" + (i + 1) : null)).filter(Boolean);
+    if (!f.fcy && sy.length) out.push(["yellow", "SÁRGA ZÁSZLÓ", sy.join(" · ")]);
+    if (f.blue) out.push(["blue", "KÉK ZÁSZLÓ", "engedd el a lekörözőt"]);
+    for (const a of m.alerts || []) {
+      out.push([a.gap < 2 ? "class close" : "class", `${a.cls} JÖN MÖGÖTTED`, `${a.gap.toFixed(1)} mp · ${a.name}`]);
+    }
+    if (f.pitState === 1) out.push(["pit", "BOX KÉRVE", "a következő körben kiállás"]);
+    const box = $("#banners");
+    const key = JSON.stringify(out);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.replaceChildren(...out.map(([cls, big, small]) => {
+      const d = el("div", "banner " + cls, big);
+      if (small) d.append(el("small", "", small));
+      return d;
+    }));
+  },
+
+  toast(text, ms = 2200) {
+    const t = $("#toast");
+    t.textContent = text;
+    t.classList.add("show");
+    clearTimeout(this._toast);
+    this._toast = setTimeout(() => t.classList.remove("show"), ms);
+  },
+  fullscreen() {
+    const d = document, de = d.documentElement;
+    if (d.fullscreenElement || d.webkitFullscreenElement) {
+      (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      Ebren.stop();
+    } else {
+      (de.requestFullscreen || de.webkitRequestFullscreen)?.call(de);
+      // meg a koppintas pillanataban, hogy a video elindulhasson
+      Ebren.start().then((mode) => this.toast(
+        mode === "lock" ? "Képernyő ébren tartva (rendszer szinten)"
+          : mode === "video" ? "Csak videós ébren tartás – akkuról lezárhat. Kapcsold be a Chrome flaget (lásd útmutató)."
+            : "Az ébren tartás nem indult el", mode === "lock" ? 2500 : 6000));
+    }
+  },
+};

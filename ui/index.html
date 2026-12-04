@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>SimRacing MIDI → vJoy</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<header class="topbar">
+  <div class="pills">
+    <span id="midi" class="pill">MIDI: –</span>
+    <span id="vjoy" class="pill">vJoy: –</span>
+    <span id="tel" class="pill" title="Nyisd meg ezt a címet a tablet böngészőjében">Tablet: –</span>
+  </div>
+  <div class="actions">
+    <span id="dirty" class="dirty">● Nem mentett változások</span>
+    <button id="save" class="btn primary">Mentés és alkalmazás</button>
+    <button id="run" class="btn">Leállítás</button>
+  </div>
+</header>
+
+<section class="controller glass">
+  <div class="pads" id="pads"></div>
+  <div class="knobs" id="knobs"></div>
+  <div class="brand">MPK mini 3</div>
+  <div class="sub">SimRacing MIDI → vJoy</div>
+</section>
+
+<section class="details glass" id="details">
+  <h2 id="detail-title">Kattints egy tekerőre vagy padre</h2>
+  <div id="detail-body"></div>
+</section>
+
+<section class="bottom">
+  <div class="glass card timing">
+    <h3>Időzítés (tekerők)</h3>
+    <label><span>Gombnyomás</span><input type="number" id="nyomas_ms" min="1" max="500"><span>ms</span></label>
+    <label><span>Szünet</span><input type="number" id="szunet_ms" min="1" max="500"><span>ms</span></label>
+    <label><span>Max. várakozó lépés</span><input type="number" id="max_sor" min="1" max="500"><span></span></label>
+  </div>
+  <div class="glass card log">
+    <h3>Napló</h3>
+    <div id="log"></div>
+  </div>
+</section>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

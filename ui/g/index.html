@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#07090f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>LMU verseny-kijelző</title>
+<link rel="stylesheet" href="g.css">
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<header class="topbar">
+  <span id="status" class="pill">LMU: kapcsolódás…</span>
+  <nav class="tabs" id="tabs">
+    <button data-tab="race" class="on">Verseny</button>
+    <button data-tab="strat">Stratégia</button>
+    <button data-tab="tyres">Gumi &amp; pálya</button>
+    <button data-tab="g">G-erő</button>
+    <button data-tab="buttons">Gombok</button>
+    <button data-tab="log">Napló</button>
+  </nav>
+  <span id="session" class="session"></span>
+  <button id="btn-fs" class="icon" aria-label="Teljes képernyő">⛶</button>
+</header>
+
+<div id="banners" class="banners"></div>
+
+<main id="pages" class="pages">
+
+  <!-- ============================================================ VERSENY -->
+  <section class="page on" data-page="race">
+    <div class="race-grid">
+      <div class="glass card delta-card">
+        <div class="row-between"><span class="lbl">DELTA A LEGJOBBHOZ</span><span class="lbl" id="r-lapno">KÖR –</span></div>
+        <div class="delta" id="r-delta">±0.00</div>
+        <div class="delta-bar"><i id="r-delta-bar"></i></div>
+        <div class="laptimes">
+          <div><span class="lbl">MOSTANI</span><b id="r-cur">–:–</b></div>
+          <div><span class="lbl">UTOLSÓ</span><b id="r-last">–:–</b></div>
+          <div><span class="lbl">LEGJOBB</span><b id="r-best" class="best">–:–</b></div>
+        </div>
+        <div class="sectors" id="r-sectors">
+          <div class="sec"><span class="lbl">S1</span><b>–</b><small>–</small></div>
+          <div class="sec"><span class="lbl">S2</span><b>–</b><small>–</small></div>
+          <div class="sec"><span class="lbl">S3</span><b>–</b><small>–</small></div>
+        </div>
+      </div>
+
+      <div class="glass card pos-card">
+        <div class="pos-top">
+          <div class="pos"><span class="lbl">OSZTÁLY</span><b id="r-clspos">P–</b><small id="r-clsof">/ –</small></div>
+          <div class="pos small"><span class="lbl">ÖSSZES</span><b id="r-pos">P–</b></div>
+          <div class="pos small"><span class="lbl" id="r-left-lbl">HÁTRA</span><b id="r-left">–</b></div>
+        </div>
+        <div class="gap-row">
+          <div class="gap"><span class="lbl">ELŐTTED</span><b id="r-gap-a">–</b><small id="r-trend-a"></small></div>
+          <div class="gap"><span class="lbl">MÖGÖTTED</span><b id="r-gap-b">–</b><small id="r-trend-b"></small></div>
+        </div>
+        <div class="tl-row">
+          <span class="lbl">PÁLYAELHAGYÁS</span><span id="r-tl" class="pips"></span><span id="r-pen" class="lbl"></span>
+        </div>
+      </div>
+
+      <div class="glass card rel-card">
+        <div class="row-between"><span class="lbl">RELATÍV (PÁLYÁN)</span><span class="lbl hint">+ előtted · − mögötted</span></div>
+        <div id="r-rel" class="rel"></div>
+      </div>
+
+      <div class="glass card elec-card" id="r-elec"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ STRATEGIA -->
+  <section class="page" data-page="strat">
+    <div class="strat-grid">
+      <div class="glass card verdict-card">
+        <span class="lbl">CÉLIG</span>
+        <div class="verdict" id="s-verdict">Gyűjtöm az adatokat…</div>
+        <div class="verdict-sub" id="s-verdict-sub"></div>
+        <div class="kv3">
+          <div><span class="lbl">HÁTRALÉVŐ KÖR</span><b id="s-togo">–</b></div>
+          <div><span class="lbl">HÁTRALÉVŐ IDŐ</span><b id="s-timeleft">–</b></div>
+          <div><span class="lbl">ÁTLAG KÖRIDŐ</span><b id="s-lapt">–</b></div>
+        </div>
+      </div>
+      <div class="glass card res-card" id="s-fuel">
+        <div class="row-between"><span class="lbl">ÜZEMANYAG</span><span class="lbl" id="s-fuel-src"></span></div>
+        <div class="res-big"><b id="s-fuel-v">–</b><small>L</small></div>
+        <div class="gauge"><i id="s-fuel-bar"></i><em id="s-fuel-need"></em></div>
+        <div class="kv3">
+          <div><span class="lbl">/ KÖR</span><b id="s-fpl">–</b></div>
+          <div><span class="lbl">ELÉG</span><b id="s-flaps">–</b></div>
+          <div><span class="lbl">CÉLIG KELL</span><b id="s-fneed">–</b></div>
+        </div>
+      </div>
+      <div class="glass card res-card" id="s-ve">
+        <div class="row-between"><span class="lbl">VIRTUAL ENERGY</span><span class="lbl"></span></div>
+        <div class="res-big"><b id="s-ve-v">–</b><small>%</small></div>
+        <div class="gauge ve"><i id="s-ve-bar"></i><em id="s-ve-need"></em></div>
+        <div class="kv3">
+          <div><span class="lbl">/ KÖR</span><b id="s-vpl">–</b></div>
+          <div><span class="lbl">ELÉG</span><b id="s-vlaps">–</b></div>
+          <div><span class="lbl">CÉLIG KELL</span><b id="s-vneed">–</b></div>
+        </div>
+      </div>
+      <div class="glass card pit-card">
+        <span class="lbl">BOXKIÁLLÁS</span>
+        <div class="kv3">
+          <div><span class="lbl">LEGKÉSŐBB</span><b id="s-pitby">–</b></div>
+          <div><span class="lbl">MÉG KELL</span><b id="s-stops">–</b></div>
+          <div><span class="lbl">STINT HOSSZ</span><b id="s-stint">–</b></div>
+        </div>
+        <div class="pit-add" id="s-add"></div>
+      </div>
+      <div class="glass card hist-card">
+        <div class="row-between"><span class="lbl">FOGYASZTÁS KÖRÖNKÉNT</span>
+          <span class="legend"><i class="lf"></i>üzemanyag <i class="lv"></i>VE <i class="lp"></i>box/érvénytelen</span></div>
+        <div id="s-hist" class="hist"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ GUMI & PALYA -->
+  <section class="page" data-page="tyres">
+    <div class="tyre-grid">
+      <div class="glass card car-card">
+        <div class="row-between"><span class="lbl" id="t-cmp">GUMIK</span><span class="lbl hint">felület bal·közép·jobb (°C) · nyomás kPa</span></div>
+        <div id="t-cold" class="cold">HIDEG GUMI</div>
+        <div class="car-layout">
+          <div class="tyre" id="t-0"></div><div class="tyre" id="t-1"></div>
+          <div class="car-body"><div class="car-shape"></div></div>
+          <div class="tyre" id="t-2"></div><div class="tyre" id="t-3"></div>
+        </div>
+      </div>
+      <div class="side-col">
+        <div class="glass card">
+          <span class="lbl">IDŐJÁRÁS &amp; PÁLYA</span>
+          <div class="kv2" id="t-weather"></div>
+          <div class="wet"><span class="lbl">NEDVESSÉG (MIN · ÁTLAG · MAX)</span><div class="wetbar"><i id="t-wet-rng"></i><b id="t-wet-avg"></b></div></div>
+        </div>
+        <div class="glass card">
+          <span class="lbl">AUTÓ</span>
+          <div class="kv2" id="t-engine"></div>
+          <div class="dents" id="t-dents"></div>
+        </div>
+        <div class="glass card">
+          <span class="lbl">GUMI ELŐREJELZÉS (MARADT %)</span>
+          <div class="fc-grid" id="t-fc"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ G-ERO -->
+  <section class="page" data-page="g">
+    <div class="g-grid">
+      <div class="glass card meter-card">
+        <div class="meter-wrap"><canvas id="meter"></canvas></div>
+        <div class="readout">
+          <div class="axis"><span class="lbl" id="lat-lbl">OLDAL</span><span class="val" id="lat">0.00</span></div>
+          <div class="total"><span class="val" id="tot">0.00</span><span class="unit">G</span></div>
+          <div class="axis right"><span class="lbl" id="lon-lbl">HOSSZ</span><span class="val" id="lon">0.00</span></div>
+        </div>
+      </div>
+      <div class="side-col">
+        <div class="glass card peaks" id="peaks">
+          <div class="peak"><span class="lbl">BAL KANYAR</span><span class="val" id="pk-l">0.00</span></div>
+          <div class="peak"><span class="lbl">JOBB KANYAR</span><span class="val" id="pk-r">0.00</span></div>
+          <div class="peak"><span class="lbl">FÉKEZÉS</span><span class="val" id="pk-b">0.00</span></div>
+          <div class="peak"><span class="lbl">GYORSÍTÁS</span><span class="val" id="pk-a">0.00</span></div>
+          <span class="peak-hint">csúcsértékek · koppints a nullázáshoz</span>
+        </div>
+        <div class="glass card car">
+          <div class="speed-gear">
+            <div class="gear" id="gear">N</div>
+            <div class="speed"><span id="spd">0</span><small>km/h</small></div>
+            <div class="bbv"><span class="lbl">BB</span><span id="bb">–</span></div>
+          </div>
+          <div class="rpm"><i id="rpm-bar"></i></div>
+          <div class="pedals">
+            <div class="pedal thr"><span class="lbl">GÁZ</span><div class="bar"><i id="thr"></i></div></div>
+            <div class="pedal brk"><span class="lbl">FÉK</span><div class="bar"><i id="brk"></i></div></div>
+          </div>
+        </div>
+        <div class="glass card gopts">
+          <label><span class="lbl">PONT IRÁNYA</span><select id="opt-dir"><option value="felt">Érzett erő (F1)</option><option value="accel">Gyorsulás</option></select></label>
+          <label><span class="lbl">SKÁLA</span><select id="opt-scale"><option value="auto">Auto</option><option value="2">2 G</option><option value="3">3 G</option><option value="4">4 G</option></select></label>
+          <label><span class="lbl">NYOMVONAL</span><select id="opt-trail"><option value="1.2">Rövid</option><option value="3">Hosszú</option><option value="0">Ki</option></select></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ GOMBOK -->
+  <section class="page" data-page="buttons">
+    <div class="btn-note" id="b-note"></div>
+    <div class="btn-grid" id="b-pads"></div>
+    <div class="knob-grid" id="b-knobs"></div>
+  </section>
+
+  <!-- ============================================================ NAPLO -->
+  <section class="page" data-page="log">
+    <div class="glass card log-card">
+      <div class="row-between"><span class="lbl">KÖRNAPLÓ</span><span class="lbl" id="l-file"></span></div>
+      <div class="log-wrap"><table class="laps" id="l-table">
+        <thead><tr><th>Kör</th><th>Köridő</th><th>S1</th><th>S2</th><th>S3</th><th>P</th><th>Üza. L</th><th>VE %</th>
+          <th>BE</th><th>JE</th><th>BH</th><th>JH</th><th>BB</th><th>TC</th><th>ABS</th><th>Pálya</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script src="ebren.js"></script>
+<script src="core.js"></script>
+<script src="race.js"></script>
+<script src="strat.js"></script>
+<script src="tyres.js"></script>
+<script src="gforce.js"></script>
+<script src="buttons.js"></script>
+<script src="log.js"></script>
+<script>App.start();</script>
+</body>
+</html>

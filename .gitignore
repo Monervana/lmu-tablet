@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+hiba.log
+# a koronkenti naplok helyben maradnak, nem kerulnek a verziokovetesbe
+naplo/
+# archivum (a verziokat mostantol a git koveti)
+_regi/
