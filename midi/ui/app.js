@@ -196,7 +196,6 @@ function handle(m) {
     case "pad":      pads[m.i] && pads[m.i].el.classList.toggle("on", m.down); break;
     case "midi":     setPill("#midi", "MIDI", m); break;
     case "vjoy":     setPill("#vjoy", "vJoy", m); break;
-    case "tel":      setPill("#tel", "Tablet", m); break;
     case "run":
       running = m.on;
       $("#run").textContent = m.on ? "Leállítás" : "Indítás";

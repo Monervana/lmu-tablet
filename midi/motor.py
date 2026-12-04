@@ -84,15 +84,6 @@ class Engine(threading.Thread):
         self.data = data
         self.events = events
         self.stop_evt = threading.Event()
-        self.inject = queue.Queue()   # a tabletrol kert gombnyomasok
-        self.has_joy = False
-
-    def press(self, btn):
-        """Egy rovid vJoy gombnyomas kerese (barmelyik szalbol hivhato)."""
-        if not self.is_alive() or not self.has_joy:
-            return False
-        self.inject.put(int(btn))
-        return True
 
     def stop(self):
         self.stop_evt.set()
@@ -136,16 +127,13 @@ class Engine(threading.Thread):
         try:
             joy = vjoy.VJoy(vj.get("dll"), vj.getint("eszkoz"))
             ev.put(("vjoy", True, f"{joy.button_count()} gomb", joy.button_count()))
-            self.has_joy = True
         except (OSError, FileNotFoundError) as e:
             ev.put(("vjoy", False, str(e), 0))
 
         held_pads = set()
-        release_at = {}          # tabletrol nyomott gombok: gomb -> elengedes ideje
-        tap_s = max(press_s, 0.08)
         try:
             while not self.stop_evt.is_set():
-                busy = bool(release_at) or any(e.busy() for e in encoders.values())
+                busy = any(e.busy() for e in encoders.values())
                 try:
                     msg = port.messages.get(timeout=0.002 if busy else 0.05)
                     while True:
@@ -170,19 +158,6 @@ class Engine(threading.Thread):
                 except queue.Empty:
                     pass
                 now = time.perf_counter()
-                while True:
-                    try:
-                        btn = self.inject.get_nowait()
-                    except queue.Empty:
-                        break
-                    if joy and btn not in release_at and btn not in held_pads:
-                        joy.set_button(btn, True)
-                        release_at[btn] = now + tap_s
-                for btn, t_rel in list(release_at.items()):
-                    if now >= t_rel:
-                        if joy:
-                            joy.set_button(btn, False)
-                        del release_at[btn]
                 for enc in encoders.values():
                     enc.update(now, joy)
         finally:
@@ -190,7 +165,7 @@ class Engine(threading.Thread):
             if joy:
                 for enc in encoders.values():
                     enc.release(joy)
-                for btn in set(held_pads) | set(release_at):
+                for btn in held_pads:
                     joy.set_button(btn, False)
                 joy.close()
 

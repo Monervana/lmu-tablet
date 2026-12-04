@@ -21,7 +21,6 @@ sys.path.insert(0, HERE)
 LOGFILE = os.path.join(HERE, "hiba.log")
 
 import motor  # noqa: E402
-import telemetria  # noqa: E402
 
 UI_DIR = os.path.join(HERE, "ui")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -38,8 +37,7 @@ class Hub:
         self.engine = None
         self.learning = None
         self.data = motor.load_data()
-        self.status = {"midi": {"ok": None, "text": "–"}, "vjoy": {"ok": None, "text": "–"},
-                       "tel": {"ok": None, "text": "–"}}
+        self.status = {"midi": {"ok": None, "text": "–"}, "vjoy": {"ok": None, "text": "–"}}
         self.logs = []
         self.ever_connected = False
         self.last_seen = time.time()
@@ -63,7 +61,6 @@ class Hub:
 
     def initial_messages(self):
         msgs = [{"t": "midi", **self.status["midi"]}, {"t": "vjoy", **self.status["vjoy"]},
-                {"t": "tel", **self.status["tel"]},
                 {"t": "run", "on": self.engine is not None}]
         return [json.dumps(m, ensure_ascii=False) for m in msgs + self.logs]
 
@@ -305,24 +302,6 @@ def watchdog(server):
             return
 
 
-def start_telemetry():
-    """Verseny-kijelzo a tabletre/telefonra (LMU shared memory -> helyi halozat)."""
-    tel = telemetria.Telemetry()
-    tel.buttons_cb = lambda: telemetria.buttons_from_config(HUB.data, HUB.engine is not None)
-    tel.press_cb = lambda b: HUB.engine.press(b) if HUB.engine else False
-    try:
-        url = tel.start()
-    except OSError as e:
-        HUB.set_status("tel", False, "nem indult")
-        HUB.log(f"Verseny-kijelző nem indult el (a {telemetria.PORT} port foglalt?): {e}")
-        return
-    short = url.replace("http://", "").rstrip("/")
-    tel.on_status = lambda ok, text: HUB.set_status("tel", True if ok else None, f"{short} · {text}")
-    HUB.set_status("tel", None, f"{short} · nincs játék")
-    tel.state = None   # a kovetkezo olvasas ujra jelzi az allapotot
-    HUB.log(f"Verseny-kijelző a tableten: {url}")
-
-
 def main():
     global HUB
     HUB = Hub()
@@ -331,7 +310,6 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=watchdog, args=(server,), daemon=True).start()
     HUB.start()
-    start_telemetry()
     open_window(f"http://127.0.0.1:{port}/")
     server.serve_forever()
 
