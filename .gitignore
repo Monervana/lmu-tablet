@@ -7,3 +7,5 @@ naplo/
 _regi/
 # a cloudflared.exe nagy binaris (a hivatalos Cloudflare kiadasbol), nem verziozzuk
 tablet/cloudflared.exe
+# a palyaterkepek a mezonybol tanult adatok, helyben maradnak
+tablet/palyak/

@@ -169,6 +169,29 @@ b { font-weight: 700; }
 .el.flash { animation: elflash .5s ease-out; }
 @keyframes elflash { 0% { background: rgba(255,255,255,.35); } }
 
+/* ------------------------------------------------ TERKEP */
+.map-grid { height: 100%; display: grid; grid-template-columns: 1fr 300px; gap: 10px; }
+.map-card { position: relative; padding: 0; overflow: hidden; border-color: rgba(255, 90, 90, .3); }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.msecs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.msec { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px;
+  background: rgba(54,208,122,.14); border: 1px solid rgba(54,208,122,.4); transition: background .3s; }
+.msec b { font-size: 17px; color: #a6f3c6; }
+.msec.yellow { background: rgba(255,216,77,.85); border-color: #ffe98f; animation: pulse 1s ease-in-out infinite; }
+.msec.yellow b, .msec.yellow .lbl { color: #1d1700; }
+#m-raw { display: block; margin-top: 6px; }
+.mlegend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0 6px; }
+.mleg { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.mleg i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.6); }
+.mleg.me i { background: #ff4d4f; border: 2px solid #fff; box-shadow: 0 0 8px rgba(255,77,79,.7); }
+.mopts { display: flex; flex-direction: column; gap: 8px; }
+.mopts label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mopts .lbl.ok { color: #9ff0c1; }
+.mbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mbtn { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer; padding: 8px; border-radius: 10px;
+  border: 1px solid var(--edge); border-top-color: var(--edge-hi); background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); }
+.mbtn.on { background: rgba(255,77,79,.35); border-color: rgba(255,120,120,.6); }
+
 /* ------------------------------------------------ STRATEGIA */
 .strat-grid {
   height: 100%; display: grid; gap: 10px;
@@ -335,7 +358,8 @@ table.laps { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 900px), (orientation: portrait) {
   .topbar { flex-wrap: wrap; }
   .tabs { order: 3; width: 100%; }
-  .race-grid, .strat-grid, .tyre-grid, .g-grid { height: auto; display: flex; flex-direction: column; }
+  .race-grid, .strat-grid, .tyre-grid, .g-grid, .map-grid { height: auto; display: flex; flex-direction: column; }
+  .map-card { aspect-ratio: 1; min-height: 340px; }
   .elec-card { grid-template-columns: repeat(5, 1fr); }
   .meter-wrap { min-height: 0; aspect-ratio: 1; }
   .btn-grid { grid-template-columns: repeat(2, 1fr); }

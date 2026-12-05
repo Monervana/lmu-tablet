@@ -17,6 +17,7 @@
   <span id="status" class="pill">LMU: kapcsolódás…</span>
   <nav class="tabs" id="tabs">
     <button data-tab="race" class="on">Verseny</button>
+    <button data-tab="map">Térkép</button>
     <button data-tab="strat">Stratégia</button>
     <button data-tab="tyres">Gumi &amp; pálya</button>
     <button data-tab="g">G-erő</button>
@@ -71,6 +72,36 @@
       </div>
 
       <div class="glass card elec-card" id="r-elec"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ TERKEP -->
+  <section class="page" data-page="map">
+    <div class="map-grid">
+      <div class="glass card map-card"><canvas id="map"></canvas></div>
+      <div class="side-col">
+        <div class="glass card">
+          <span class="lbl">SZEKTOROK</span>
+          <div class="msecs" id="m-sectors">
+            <div class="msec"><span class="lbl">S1</span><b>–</b></div>
+            <div class="msec"><span class="lbl">S2</span><b>–</b></div>
+            <div class="msec"><span class="lbl">S3</span><b>–</b></div>
+          </div>
+          <div class="lbl hint" id="m-raw"></div>
+        </div>
+        <div class="glass card">
+          <span class="lbl">MEZŐNY</span>
+          <div class="mlegend" id="m-legend"></div>
+          <div class="mleg me"><i></i><span>Te</span></div>
+        </div>
+        <div class="glass card mopts">
+          <span class="lbl" id="m-learn">Pálya feltérképezése…</span>
+          <label><span class="lbl">FELIRAT</span><select id="m-label"><option value="num">Rajtszám</option><option value="pos">Helyezés</option></select></label>
+          <label><span class="lbl">MUTAT</span><select id="m-only"><option value="all">Mindenki</option><option value="cls">Csak az osztályom</option></select></label>
+          <div class="mbtns"><button class="mbtn" id="m-rot">⟳ Forgatás</button><button class="mbtn" id="m-flip">⇋ Tükrözés</button></div>
+          <span class="lbl hint">A forgatás/tükrözés pályánként megmarad.</span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -223,6 +254,7 @@
 <script src="strat.js"></script>
 <script src="tyres.js"></script>
 <script src="gforce.js"></script>
+<script src="map.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
 <script>App.start();</script>

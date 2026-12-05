@@ -140,6 +140,7 @@ const App = {
       return;
     }
     if (m.t === "laps") { this.modules.forEach((x) => x.onLaps && x.onLaps(m)); return; }
+    if (m.t === "track") { this.modules.forEach((x) => x.onTrack && x.onTrack(m)); return; }
   },
   setStatus(text, cls) {
     const p = $("#status");

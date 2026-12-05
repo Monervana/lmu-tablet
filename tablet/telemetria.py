@@ -13,6 +13,7 @@ import csv
 import ctypes
 import json
 import math
+import re
 import os
 import queue
 import socket
@@ -20,6 +21,8 @@ import struct
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import palya
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI_DIR = os.path.join(HERE, "web")
@@ -183,6 +186,7 @@ class LmuReader:
             v.update(_text(vb, VS_TEXT, o))
             vx, vy, vz = struct.unpack_from("<3d", vb, o + 288)
             v["spd"] = math.sqrt(vx * vx + vy * vy + vz * vz)
+            v["x"], _, v["z"] = struct.unpack_from("<3d", vb, o + 264)   # mPos (vilagkoordinata, m)
             vehs.append(v)
         info["vehs"] = vehs
         return info
@@ -214,6 +218,13 @@ class FakeReader:
 
     def close(self):
         pass
+
+    @staticmethod
+    def _shape(u):
+        """Kitalalt, Portimao-szeru zart palyagorbe (m)."""
+        a = 2 * math.pi * u
+        return (620 * math.cos(a) + 170 * math.cos(3 * a + 0.4) + 60 * math.sin(5 * a),
+                360 * math.sin(a) + 110 * math.sin(2 * a + 1.0) - 50 * math.cos(4 * a))
 
     def _prof(self, frac):
         lat = lon = 0.0
@@ -284,7 +295,8 @@ class FakeReader:
                 "inPits": False, "place": 0, "behindNext": 0.0, "lapsBehindNext": 0, "behindLeader": 0.0,
                 "lapsBehindLeader": 0, "pitState": 0, "timeIntoLap": frac * lt, "estLap": lt,
                 "flag": 0, "bestLapS1": bl * 0.355, "bestLapS2": bl * 0.71,
-                "driver": name, "vehicle": cls, "cls": cls, "spd": 50.0})
+                "driver": name, "vehicle": f"{cls} #{10 + i * 7}", "cls": cls, "spd": self.TRACK / lt,
+                "x": self._shape(frac)[0], "z": self._shape(frac)[1]})
         for place, i in enumerate(sorted(range(len(vehs)), key=lambda k: -progs[k]), 1):
             vehs[i]["place"] = place
         return {"session": 10, "curET": et, "endET": self.race_len, "maxLaps": 2147483647,
@@ -292,10 +304,20 @@ class FakeReader:
                 "cloud": 0.4, "rain": 0.0, "air": 21.5, "trackT": 31.0 - et / 600, "wetMin": 0.0,
                 "wetMax": 0.0, "wetAvg": 0.0, "timeLeft": max(0.0, self.race_len - et), "grip": 2,
                 "tlPerPen": 12, "tlPerPoint": 3, "track": "Portimão",
-                "sectorFlag": [0, 1 if (et % 240) < 25 else 0, 0], "vehs": vehs}
+                "sectorFlag": [11, 2 if (et % 240) < 25 else 11, 11], "vehs": vehs}
 
 
 # ------------------------------------------------------------------------------
+# mSectorFlag: LMU-ban normalis ertek 11, helyi sarga 2 (SimHub-forum alapjan, rF2-ben 1)
+SECTOR_YELLOW = (1, 2)
+NUM_RE = re.compile(r"#\s?(\d{1,3})")
+
+
+def car_number(vehicle):
+    m = NUM_RE.search(vehicle or "")
+    return m.group(1) if m else ""
+
+
 def class_rank(name):
     """Kisebb = gyorsabb osztaly (tobbosztalyos forgalomhoz)."""
     n = (name or "").lower()
@@ -571,6 +593,9 @@ class Telemetry:
         self.url = None
         self.last_slow = None
         self.last_laps_sent = -1
+        self.track = palya.TrackMap(persist=not demo)
+        self.track_sent = -1
+        self.flag_raw = None
         # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
         self.latest = {}
         self.seq = 0
@@ -635,11 +660,31 @@ class Telemetry:
                     msg = self.slow_message(t, sc, me)
                     self.last_slow = msg
                     self.broadcast(msg)
+                    self.track.ensure(sc["track"], sc["lapDist"])
+                    self.track.feed(sc["vehs"])
+                    if self.track.version != self.track_sent:
+                        self.track_sent = self.track.version
+                        self.broadcast(self.track.message())
+                    self.log_flags(sc)
                     if self.model.laps_version != self.last_laps_sent:
                         self.last_laps_sent = self.model.laps_version
                         self.broadcast(self.laps_message())
                 except Exception as e:  # egy rossz keret ne allitsa le a szalat
                     self.broadcast({"t": "err", "msg": str(e)})
+
+    def log_flags(self, sc):
+        """A szektorzaszlok nyers erteket naplozza valtozaskor (kalibralashoz)."""
+        raw = (tuple(sc["sectorFlag"]), sc["yellow"], sc["phase"])
+        if raw == self.flag_raw or self.model.no_csv:
+            return
+        self.flag_raw = raw
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            with open(os.path.join(LOG_DIR, "zaszlo_debug.txt"), "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {sc['track']}  sectorFlag={list(raw[0])}"
+                        f"  yellowFlagState={raw[1]}  gamePhase={raw[2]}\n")
+        except OSError:
+            pass
 
     def laps_message(self):
         m = self.model
@@ -707,7 +752,8 @@ class Telemetry:
             trend = [round(t["gapPlaceAhead"] - gh["prev"][0], 2), round(t["gapPlaceBehind"] - gh["prev"][1], 2)]
         # --- zaszlok
         flags = {"phase": sc["phase"], "fcy": sc["phase"] == 6, "yellowState": sc["yellow"],
-                 "sectorYellow": [f == 1 for f in sc["sectorFlag"]], "blue": me["flag"] == 6,
+                 "sectorYellow": [f in SECTOR_YELLOW for f in sc["sectorFlag"]], "blue": me["flag"] == 6,
+                 "sectorRaw": sc["sectorFlag"],
                  "pitState": me["pitState"], "inPits": me["inPits"]}
         per_point = sc["tlPerPoint"] or 1
         wheels = []
@@ -716,6 +762,13 @@ class Telemetry:
                            "press": round(w["press"], 1), "wear": round(w["wear"] * 100, 1),
                            "brake": round(w["brakeT"], 0), "opt": round(w["optimal"], 1),
                            "flat": w["flat"], "wpl": wpl})
+        cars = []
+        for v in vehs:
+            if v["control"] < 0 or v["finish"] >= 2 and v["inPits"]:
+                continue
+            fl = (1 if v["isPlayer"] else 0) | (2 if v["inPits"] else 0) | (4 if v["cls"] == my_cls else 0)
+            cars.append([v["id"], round(v["lapDist"], 1), round(v["spd"], 1), round(v["x"], 1), round(v["z"], 1),
+                         v["place"], class_tag(v["cls"]), car_number(v["vehicle"]), fl])
         strat = m.strategy(t, sc, me)
         m.strategy_cache = strat
         return {
@@ -742,7 +795,7 @@ class Telemetry:
                         "rain": round(sc["rain"] * 100), "cloud": round(sc["cloud"] * 100),
                         "wetAvg": round(sc["wetAvg"] * 100), "wetMin": round(sc["wetMin"] * 100),
                         "wetMax": round(sc["wetMax"] * 100), "grip": sc["grip"]},
-            "strat": strat,
+            "strat": strat, "cars": cars,
         }
 
     def snapshot(self, since):
@@ -843,6 +896,8 @@ class Telemetry:
                 if src.last_slow and src.state == "live":
                     q.put(dumps(src.last_slow))
                 q.put(dumps(src.laps_message()))
+                if src.track.key:
+                    q.put(dumps(src.track.message()))
                 with src.lock:
                     src.clients.append(q)
                 try:

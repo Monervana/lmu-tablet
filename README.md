@@ -14,6 +14,9 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   Chrome-jában: `http://<PC IP>:8397/`. Játék nélküli próba: `...:8397/?demo`.
 - Fülek: Verseny, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések
   (sárga, safety car, kék zászló, gyorsabb osztály mögötted, box kérve) minden fülön látszanak.
+- Térkép fül: a pályát a mezőny mozgásából rajzolja fel (első alkalommal kb. egy kör),
+  és pályánként elmenti (`tablet\palyak\`); a sárga szektor villogva kiemelődik.
+  Ha a térkép el van forgatva/tükrözve a játékhoz képest: Forgatás / Tükrözés gomb.
 - Gombok: `tablet\gombok.ini` (vJoy-sorszámok; a PC-s ablakban „Szerkesztés” / „Újratöltés”).
 - Körnapló: `naplo\*.csv` (magyar Excelben közvetlenül nyílik).
 - Képernyő ébren tartása akkuról: a tableten `chrome://flags` →
@@ -32,8 +35,8 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 
 ## Mappák
 - `tablet\` – `main.py` (indítás, PC-s ablak), `telemetria.py` (LMU shared memory, stratégia,
-  webszerver), `gombok.py` + `gombok.ini` (vJoy), `nezo.py` (nézői szerver + Cloudflare alagút),
+  webszerver), `gombok.py` + `gombok.ini` (vJoy), `nezo.py` (nézői szerver + Cloudflare alagút), `palya.py` (pályatérkép),
   `web\` (a tablet felülete), `pc\` (a PC-s ablak)
 - `midi\` – a MIDI kontroller programja és beállításai (`beallitasok.ini`), `midi_figyelo.bat`
-- `naplo\` – körnaplók (nincs verziókövetésben)
+- `naplo\` – körnaplók és `zaszlo_debug.txt` (nincs verziókövetésben)
 - `_regi\` – archívum (nincs verziókövetésben)
