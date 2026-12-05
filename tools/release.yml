@@ -1,0 +1,43 @@
+# Kiadas: egy "v*" verziocimke (pl. v1.0.0) feltoltesekor a GitHub Windows-gepen megepiti az
+# onallo zip-csomagot (beagyazott Pythonnal), kiprobalja, es kiteszi a Releases ala.
+# Kezzel is inditható (Actions -> Release -> Run workflow): ilyenkor csak letoltheto "artifact" lesz.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Csomag epitese
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-" + "${{ github.sha }}".Substring(0, 7) }
+          ./tools/build_release.ps1 -Version $v
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LMU_Tablet_windows
+          path: dist/*.zip
+
+      - name: Kiadas a Releases ala
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip \
+            --title "LMU Tablet ${{ github.ref_name }}" \
+            --notes-file dist/RELEASE_NOTES.md

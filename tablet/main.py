@@ -28,6 +28,18 @@ import telemetria  # noqa: E402
 PC_DIR = os.path.join(HERE, "pc")
 
 
+def read_version():
+    """A kiadott csomagban a VERSION fajl (a GitHub-os epites irja); forrasbol futtatva "dev"."""
+    try:
+        with open(os.path.join(HERE, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+VERSION = read_version()
+
+
 class App:
     def __init__(self):
         self.logs = []
@@ -73,7 +85,7 @@ class App:
     def status(self):
         m = self.tel.model
         return {
-            "url": self.tel.url, "error": self.tel_error,
+            "version": VERSION, "url": self.tel.url, "error": self.tel_error,
             "lmu": self.lmu, "vjoy": self.buttons.status,
             "tablets": self.tel.tablet_count() if self.tel.server else 0,
             "laps": len([r for r in m.laps if not r.get("partial")]),

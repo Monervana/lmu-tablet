@@ -10,6 +10,18 @@
 > Windows + Python 3 (standard library only). The UI is available in **English and Hungarian**
 > (EN/HU button in the top bar; defaults to the browser language). The docs are in Hungarian.
 
+## Letöltés / Download
+**[Legfrissebb kiadás / Latest release](https://github.com/monervana/lmu-tablet/releases/latest)** –
+`LMU_Tablet_<verzió>_windows_x64.zip`: kicsomagolás után az **LMU_Tablet.exe** indítja, Pythont nem
+kell telepíteni. / Extract and run **LMU_Tablet.exe** – no Python install needed.
+
+- Első indításkor a Windows SmartScreen figyelmeztethet (nincs digitális aláírás): *További
+  információ → Futtatás mindenképp*. / SmartScreen may warn: *More info → Run anyway*.
+- A tűzfal kérdésére engedélyezd a **magánhálózatot**, különben a tablet nem éri el a gépet. /
+  Allow **private networks** in the firewall prompt.
+- A PC-n megnyíló ablak mutatja a címet – ezt kell megnyitni a tableten, ugyanazon a Wi-Fin. /
+  Open the address shown on the PC on your tablet (same Wi-Fi).
+
 ## Követelmények
 - Windows, Python 3.10+ (csak az alapkönyvtár kell, `pip install` nincs).
 - Le Mans Ultimate (a beépített shared memory-t olvassa, csak olvasás).
@@ -78,6 +90,17 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 - `midi\` – a MIDI kontroller programja és beállításai (`beallitasok.ini`), `midi_figyelo.bat`
 - `naplo\` – körnaplók és `zaszlo_debug.txt` (nincs verziókövetésben)
 - `_regi\` – archívum (nincs verziókövetésben)
+
+## Kiadás készítése (fejlesztőknek)
+A Windows-csomagot a GitHub Actions építi (`.github/workflows/release.yml` → `tools/build_release.ps1`):
+beágyazott Python (python.org embeddable), a program, `LMU_Tablet.exe` / `MIDI_kontroller.exe` indító
+(`tools/launcher.cs`) és a `cloudflared.exe` (hivatalos kiadás, SHA256-tal ellenőrizve). Építés közben
+egy próbaindítás is lefut demó-adattal. Új kiadás:
+
+```
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ## Licenc
 MIT – lásd `LICENSE`.

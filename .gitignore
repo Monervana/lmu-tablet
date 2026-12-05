@@ -11,3 +11,6 @@ tablet/cloudflared.exe
 tablet/palyak/
 # a session-felvetelek nagyok es szemelyesek, helyben maradnak
 tablet/felvetelek/
+# a kiadas-epites kimenete es verziofajlja (GitHub Actions)
+dist/
+tablet/VERSION
