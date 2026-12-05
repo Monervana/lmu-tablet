@@ -153,6 +153,7 @@ class LmuReader:
         t = _unpack(b, TI)
         t.update(_text(b, TI_TEXT))
         t["acc"] = struct.unpack_from("<3d", b, 208)
+        t["pos"] = struct.unpack_from("<3d", b, 160)          # mPos (vilagkoordinata, m)
         vx, vy, vz = struct.unpack_from("<3d", b, 184)
         t["spd"] = math.sqrt(vx * vx + vy * vy + vz * vz) * 3.6
         t["clsId"] = b[826]
@@ -162,6 +163,7 @@ class LmuReader:
             o = WHEEL_OFF + i * WHEEL_SIZE
             w = _unpack(b, TW, o)
             w["surf"] = [k2c(x) for x in struct.unpack_from("<3d", b, o + 128)]
+            w["surface"] = b[o + 176]      # 0 szaraz, 1 vizes, 2 fu, 3 fold, 4 kavics, 5 rumble, 6 egyeb
             w["inner"] = [k2c(x) for x in struct.unpack_from("<3d", b, o + 212)]
             w["carcass"] = k2c(w["carcass"])
             w["optimal"] = k2c(w["optimal"]) if w["optimal"] > 0 else 0.0
@@ -223,8 +225,9 @@ class FakeReader:
     def _shape(u):
         """Kitalalt, Portimao-szeru zart palyagorbe (m)."""
         a = 2 * math.pi * u
-        return (620 * math.cos(a) + 170 * math.cos(3 * a + 0.4) + 60 * math.sin(5 * a),
-                360 * math.sin(a) + 110 * math.sin(2 * a + 1.0) - 50 * math.cos(4 * a))
+        k = 1.155            # hogy a kerulet ~ a TRACK hossz legyen
+        return (k * (620 * math.cos(a) + 170 * math.cos(3 * a + 0.4) + 60 * math.sin(5 * a)),
+                k * (360 * math.sin(a) + 110 * math.sin(2 * a + 1.0) - 50 * math.cos(4 * a)))
 
     def _prof(self, frac):
         lat = lon = 0.0
@@ -254,12 +257,18 @@ class FakeReader:
         ve = 1.0 - 0.0381 * (et / lt)
         wear = [0.0062 * (et / lt) * k for k in (1.0, 0.95, 1.12, 1.0)]
         brake = max(0.0, lon / 1.9) if lon > 0.3 else 0.0
+        px, pz = self._shape(frac)
+        # minden 3. korben a 0.45-0.47 szakaszon a sajat auto kicsuszik (fu): az a kor nem szamit
+        off = laps % 3 == 2 and 0.45 < frac < 0.47
+        if off:
+            px, pz = px + 18, pz + 12
         tw = []
         for k in range(4):
             base = 86 + 6 * math.sin(et / 9 + k) + (4 if k == 2 else 0)
             tw.append({"brakeT": 420 + 250 * brake + 30 * math.sin(et / 3 + k), "press": 171.5 + k * 0.6,
                        "wear": 1 - wear[k], "flat": False, "carcass": base - 4 + min(0, (et - 30) / 4),
-                       "optimal": 88.0, "surf": [base + 4, base + 1, base - 2], "inner": [base] * 3})
+                       "optimal": 88.0, "surf": [base + 4, base + 1, base - 2], "inner": [base] * 3,
+                       "surface": 2 if off else 0})
         return {
             "lap": laps + 1, "et": et, "lapStart": et - frac * lt, "gear": max(2, min(6, round(spd / 42))),
             "rpm": 5200 + 2300 * abs(math.sin(et * 1.3)), "water": 88.0, "oil": 102.0,
@@ -274,7 +283,7 @@ class FakeReader:
             "gapPlaceAhead": 1.4 + 0.1 * math.sin(et / 40), "gapPlaceBehind": 0.8 + 0.3 * math.sin(et / 33),
             "car": "TF Sport #33 Corvette Z06 GT3.R", "track": "Portimão", "model": "Corvette Z06 GT3.R",
             "cmpF": "Medium", "cmpR": "Medium", "acc": (lat * G, 0.0, lon * G), "spd": spd,
-            "clsId": 6, "dents": [0, 0, 1, 0, 0, 0, 0, 0], "wheels": tw,
+            "clsId": 6, "dents": [0, 0, 1, 0, 0, 0, 0, 0], "wheels": tw, "pos": (px, 0.0, pz),
         }
 
     def scoring(self):
@@ -296,7 +305,8 @@ class FakeReader:
                 "lapsBehindLeader": 0, "pitState": 0, "timeIntoLap": frac * lt, "estLap": lt,
                 "flag": 0, "bestLapS1": bl * 0.355, "bestLapS2": bl * 0.71,
                 "driver": name, "vehicle": f"{cls} #{10 + i * 7}", "cls": cls, "spd": self.TRACK / lt,
-                "x": self._shape(frac)[0], "z": self._shape(frac)[1]})
+                "x": self._shape(frac)[0] + (35 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0),
+                "z": self._shape(frac)[1] + (25 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0)})
         for place, i in enumerate(sorted(range(len(vehs)), key=lambda k: -progs[k]), 1):
             vehs[i]["place"] = place
         return {"session": 10, "curET": et, "endET": self.race_len, "maxLaps": 2147483647,
@@ -308,8 +318,9 @@ class FakeReader:
 
 
 # ------------------------------------------------------------------------------
-# mSectorFlag: LMU-ban normalis ertek 11, helyi sarga 2 (SimHub-forum alapjan, rF2-ben 1)
-SECTOR_YELLOW = (1, 2)
+# mSectorFlag LMU-ban (a sajat zaszlo_debug naplonk alapjan, 2026-12-05): 11 = normal,
+# futam kozben 1 (gyakori) es 3 (ritka) = helyi sarga; 2 csak session elott/utan fordul elo.
+SECTOR_YELLOW = (1, 3)
 NUM_RE = re.compile(r"#\s?(\d{1,3})")
 
 
@@ -640,6 +651,10 @@ class Telemetry:
                 if key != self.model.key or (self.model.last_tlap is not None and t["lap"] < self.model.last_tlap):
                     self.model.reset(key)
                 self.model.on_telemetry(t, me, sc["phase"])
+                try:
+                    self.track.feed_player(t, bool(me and me["inPits"]))
+                except Exception as e:   # a terkep hibaja ne allitsa le az adatfolyamot
+                    self.broadcast({"t": "err", "msg": "terkep: " + str(e)})
             a = min(1.0, dt / 0.07)                      # ~70 ms simitas
             lat += a * (t["acc"][0] / G - lat)           # + = bal kanyar
             lon += a * (t["acc"][2] / G - lon)           # + = fekezes
@@ -660,11 +675,14 @@ class Telemetry:
                     msg = self.slow_message(t, sc, me)
                     self.last_slow = msg
                     self.broadcast(msg)
-                    self.track.ensure(sc["track"], sc["lapDist"])
-                    self.track.feed(sc["vehs"])
-                    if self.track.version != self.track_sent:
-                        self.track_sent = self.track.version
-                        self.broadcast(self.track.message())
+                    try:
+                        self.track.ensure(sc["track"], sc["lapDist"])
+                        self.track.feed(sc["vehs"])
+                        if self.track.version != self.track_sent:
+                            self.track_sent = self.track.version
+                            self.broadcast(self.track.message())
+                    except Exception as e:
+                        self.broadcast({"t": "err", "msg": "terkep: " + str(e)})
                     self.log_flags(sc)
                     if self.model.laps_version != self.last_laps_sent:
                         self.last_laps_sent = self.model.laps_version
@@ -752,7 +770,8 @@ class Telemetry:
             trend = [round(t["gapPlaceAhead"] - gh["prev"][0], 2), round(t["gapPlaceBehind"] - gh["prev"][1], 2)]
         # --- zaszlok
         flags = {"phase": sc["phase"], "fcy": sc["phase"] == 6, "yellowState": sc["yellow"],
-                 "sectorYellow": [f in SECTOR_YELLOW for f in sc["sectorFlag"]], "blue": me["flag"] == 6,
+                 "sectorYellow": [sc["phase"] == 5 and f in SECTOR_YELLOW for f in sc["sectorFlag"]],
+                 "blue": me["flag"] == 6,
                  "sectorRaw": sc["sectorFlag"],
                  "pitState": me["pitState"], "inPits": me["inPits"]}
         per_point = sc["tlPerPoint"] or 1
@@ -867,6 +886,9 @@ class Telemetry:
                 self.wfile.write(body)
 
             def do_POST(self):
+                if self.path == "/api/map-reset":       # csak a helyi halozatrol (a nezoi szerveren nincs)
+                    tel.track.relearn()
+                    return self.send_json({"ok": True})
                 if self.path != "/api/press":
                     return self.send_error(404)
                 try:

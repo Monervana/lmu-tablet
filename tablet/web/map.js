@@ -53,8 +53,11 @@
     track = { pts, n, L: m.length, bin: m.bin, s1: m.s1, s2: m.s2, done: m.done, coverage: m.coverage, key };
     geo = null;
     if (changedKey) loadView();
-    $("#m-learn").textContent = m.done ? "Pálya feltérképezve ✓" : `Pálya feltérképezése: ${Math.round(m.coverage * 100)}%`;
-    $("#m-learn").className = "lbl" + (m.done ? " ok" : "");
+    const src = m.source === "own" ? `Pálya: saját tiszta körödből ✓ (${m.ownLaps} kör)`
+      : m.source === "field" ? "Pálya: a mezőnyből – egy tiszta saját kör pontosítja"
+        : `Feltérképezés a mezőnyből: ${Math.round(m.coverage * 100)}%`;
+    $("#m-learn").textContent = src;
+    $("#m-learn").className = "lbl" + (m.source === "own" ? " ok" : "");
   }
 
   function posAt(ld) {
@@ -137,13 +140,27 @@
     // alap (sotet szegely)
     const path = (from, to) => {
       ctx.beginPath();
-      let started = false;
+      let run = [];
+      const flush = () => {           // sima gorbe a pontokon at (felezopontos masodfoku ivek)
+        if (run.length > 2) {
+          ctx.moveTo(run[0][0], run[0][1]);
+          for (let k = 1; k < run.length - 1; k++) {
+            const mx = (run[k][0] + run[k + 1][0]) / 2, my = (run[k][1] + run[k + 1][1]) / 2;
+            ctx.quadraticCurveTo(run[k][0], run[k][1], mx, my);
+          }
+          ctx.lineTo(run[run.length - 1][0], run[run.length - 1][1]);
+        } else if (run.length === 2) { ctx.moveTo(...run[0]); ctx.lineTo(...run[1]); }
+        run = [];
+      };
+      let lx = null, ly = null;
       for (let i = from; i <= to; i++) {
         const p = track.pts[i % n];
-        if (!p) { started = false; continue; }
+        if (!p) { flush(); lx = null; continue; }
         const [x, y] = scr(p);
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        if (lx !== null && Math.hypot(x - lx, y - ly) < 1.2 && i !== to) continue;   // fol. pontok ritkitasa
+        run.push([x, y]); lx = x; ly = y;
       }
+      flush();
     };
     path(0, n);
     ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 15; ctx.stroke();
@@ -274,6 +291,21 @@
       $("#m-only").addEventListener("change", (e) => { view.only = e.target.value; saveView(); });
       $("#m-rot").addEventListener("click", () => { view.rot = (view.rot + 1) % 4; saveView(); });
       $("#m-flip").addEventListener("click", () => { view.flip = !view.flip; syncControls(); saveView(); });
+      const rb = $("#m-relearn");
+      if (App.VIEW || App.DEMO) rb.remove();
+      else {
+        let armed = 0;
+        rb.addEventListener("click", async () => {
+          if (Date.now() - armed > 3000) {
+            armed = Date.now(); rb.textContent = "Biztos? Koppints újra"; rb.classList.add("on");
+            setTimeout(() => { rb.textContent = "↺ Pálya újratanulása"; rb.classList.remove("on"); }, 3000);
+            return;
+          }
+          armed = 0; rb.textContent = "↺ Pálya újratanulása"; rb.classList.remove("on");
+          try { await fetch("/api/map-reset", { method: "POST" }); App.toast("A pálya újratanulása elindult"); }
+          catch (e) { App.toast("Nincs kapcsolat a PC-vel"); }
+        });
+      }
       new ResizeObserver(() => { if (visible) resize(); }).observe($("#map"));
     },
     onShow(tab) { visible = tab === "map"; if (visible) resize(); },
