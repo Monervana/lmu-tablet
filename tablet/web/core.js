@@ -42,7 +42,7 @@ const App = {
     if (this.VIEW) {   // a nezok nem nyomhatnak gombot: a Gombok ful ki sem kerul
       $('#tabs button[data-tab="buttons"]').remove();
       $('.page[data-page="buttons"]').remove();
-      document.title = "LMU élő – néző";
+      document.title = T("LMU élő – néző");
     }
     try { this.tab = localStorage.getItem("tab") || "race"; } catch (e) { /* - */ }
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => this.show(b.dataset.tab)));
@@ -54,6 +54,7 @@ const App = {
     Ebren.init();
     const loop = (now) => {
       requestAnimationFrame(loop);              // egy modul hibaja ne allitsa le a tobbi rajzolasat
+      if (now - (this._fitT || 0) > 500) { this._fitT = now; try { this.fit(); } catch (e) { /* - */ } }
       for (const m of this.modules) {
         if (!m.frame) continue;
         try { m.frame(now); } catch (e) { if (!m._err) { m._err = 1; console.error(e); } }
@@ -100,7 +101,7 @@ const App = {
       try { m = JSON.parse(e.data); } catch (err) { return; }
       this.handle(m);
     };
-    es.onerror = () => { this.setStatus("nincs kapcsolat a PC-vel", "bad"); this.setLive(false); };
+    es.onerror = () => { this.setStatus(T("nincs kapcsolat a PC-vel"), "bad"); this.setLive(false); };
   },
   // tavoli nezo: lekerdezes ~10/s (a Cloudflare gyors alagut nem engedi az SSE-t)
   async poll() {
@@ -116,7 +117,7 @@ const App = {
         for (const m of j.msgs) this.handle(m);
         fails = 0;
       } catch (e) {
-        if (++fails >= 3) { this.setStatus("nincs kapcsolat", "bad"); this.setLive(false); }
+        if (++fails >= 3) { this.setStatus(T("nincs kapcsolat"), "bad"); this.setLive(false); }
         await sleep(1000);
         continue;
       }
@@ -126,14 +127,14 @@ const App = {
 
   handle(m) {
     if (m.t === "state") {
-      const map = { live: ["élő", "ok"], pause: ["szünet", "warn"], off: ["nem fut", "bad"] };
+      const map = { live: [T("élő"), "ok"], pause: [T("szünet"), "warn"], off: [T("nem fut"), "bad"] };
       const [txt, cls] = map[m.s] || map.off;
       this.setStatus(this.DEMO ? "DEMO" : txt, this.DEMO ? "warn" : cls);
       this.setLive(m.s === "live");
       return;
     }
     if (m.t === "tel") {
-      if (!this.live) { this.setStatus(this.DEMO ? "DEMO" : "élő", this.DEMO ? "warn" : "ok"); this.setLive(true); }
+      if (!this.live) { this.setStatus(this.DEMO ? "DEMO" : T("élő"), this.DEMO ? "warn" : "ok"); this.setLive(true); }
       this.modules.forEach((x) => x.onFast && x.onFast(m));
       return;
     }
@@ -152,7 +153,7 @@ const App = {
   },
   setStatus(text, cls) {
     const p = $("#status");
-    p.textContent = (this.VIEW ? "NÉZŐ · " : "LMU: ") + text;
+    p.textContent = (this.VIEW ? T("NÉZŐ · ") : "LMU: ") + text;
     p.className = "pill" + (cls ? " " + cls : "");
   },
   setLive(on) {
@@ -165,14 +166,14 @@ const App = {
   banners(m) {
     const out = [];
     const f = m.flags || {};
-    if (f.fcy) out.push(["fcy", "SAFETY CAR / FCY", "teljes pálya sárga"]);
+    if (f.fcy) out.push(["fcy", "SAFETY CAR / FCY", T("teljes pálya sárga")]);
     const sy = (f.sectorYellow || []).map((y, i) => (y ? "S" + (i + 1) : null)).filter(Boolean);
-    if (!f.fcy && sy.length) out.push(["yellow", "SÁRGA ZÁSZLÓ", sy.join(" · ")]);
-    if (f.blue) out.push(["blue", "KÉK ZÁSZLÓ", "engedd el a lekörözőt"]);
+    if (!f.fcy && sy.length) out.push(["yellow", T("SÁRGA ZÁSZLÓ"), sy.join(" · ")]);
+    if (f.blue) out.push(["blue", T("KÉK ZÁSZLÓ"), T("engedd el a lekörözőt")]);
     for (const a of m.alerts || []) {
-      out.push([a.gap < 2 ? "class close" : "class", `${a.cls} JÖN MÖGÖTTED`, `${a.gap.toFixed(1)} mp · ${a.name}`]);
+      out.push([a.gap < 2 ? "class close" : "class", T("{cls} JÖN MÖGÖTTED", { cls: a.cls }), T("{gap} mp · {name}", { gap: a.gap.toFixed(1), name: a.name })]);
     }
-    if (f.pitState === 1) out.push(["pit", "BOX KÉRVE", "a következő körben kiállás"]);
+    if (f.pitState === 1) out.push(["pit", T("BOX KÉRVE"), T("a következő körben kiállás")]);
     const box = $("#banners");
     const key = JSON.stringify(out);
     if (box.dataset.key === key) return;
@@ -182,6 +183,33 @@ const App = {
       if (small) d.append(el("small", "", small));
       return d;
     }));
+  },
+
+  // Nagy szamok / feliratok automatikus kicsinyitese, ha nem fernek el a helyukon (pl. hosszu
+  // nev, angol felirat, keskeny kepernyo). Mindig az eredeti meretbol indul, igy vissza is no.
+  FIT_SEL: ".glass b, .glass .delta, .verdict, .banner",
+  fit() {
+    const page = $(".page.on");
+    const els = [...(page ? page.querySelectorAll(this.FIT_SEL) : []), ...$$("#banners .banner")];
+    for (const e of els) {
+      if (!e.offsetParent || e.closest("canvas, td, .an-row, .tagx")) continue;
+      e.style.fontSize = "";
+      const cs = getComputedStyle(e);
+      const base = parseFloat(cs.fontSize);
+      if (!(base >= 13)) continue;
+      let need, avail;
+      if (cs.display === "inline") {
+        const p = e.parentElement, pr = p.getBoundingClientRect(), r = e.getBoundingClientRect(), ps = getComputedStyle(p);
+        const right = pr.right - parseFloat(ps.paddingRight), left = pr.left + parseFloat(ps.paddingLeft);
+        const over = Math.max(r.right - right, left - r.left);
+        if (over <= 1) continue;
+        need = r.width; avail = r.width - over;
+      } else {
+        need = e.scrollWidth; avail = e.clientWidth;
+        if (need <= avail + 1 || avail <= 0) continue;
+      }
+      e.style.fontSize = Math.max(base * 0.45, base * (avail / need) * 0.97).toFixed(1) + "px";
+    }
   },
 
   toast(text, ms = 2200) {
@@ -200,9 +228,9 @@ const App = {
       (de.requestFullscreen || de.webkitRequestFullscreen)?.call(de);
       // meg a koppintas pillanataban, hogy a video elindulhasson
       Ebren.start().then((mode) => this.toast(
-        mode === "lock" ? "Képernyő ébren tartva (rendszer szinten)"
-          : mode === "video" ? "Csak videós ébren tartás – akkuról lezárhat. Kapcsold be a Chrome flaget (lásd útmutató)."
-            : "Az ébren tartás nem indult el", mode === "lock" ? 2500 : 6000));
+        mode === "lock" ? T("Képernyő ébren tartva (rendszer szinten)")
+          : mode === "video" ? T("Csak videós ébren tartás – akkuról lezárhat. Kapcsold be a Chrome flaget (lásd útmutató).")
+            : T("Az ébren tartás nem indult el"), mode === "lock" ? 2500 : 6000));
     }
   },
 };

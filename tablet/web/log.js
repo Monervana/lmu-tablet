@@ -4,7 +4,7 @@
 App.register({
   onLaps(m) {
     const laps = m.laps || [];
-    $("#l-file").textContent = m.file ? "mentve: naplo\\" + m.file : "a körök a naplo\\ mappába mentődnek";
+    $("#l-file").textContent = m.file ? T("mentve: naplo\\") + m.file : T("a körök a naplo\\ mappába mentődnek");
     const valid = laps.filter((r) => r.time && !r.invalid && !r.pit);
     const best = valid.length ? Math.min(...valid.map((r) => r.time)) : null;
     const bs = [0, 1, 2].map((i) => {
@@ -16,9 +16,9 @@ App.register({
       const tr = el("tr", (best && r.time === best ? "bestlap " : "") + (r.invalid ? "inv" : ""));
       const td = (t, cls) => { const c = el("td", cls || "", t); tr.append(c); return c; };
       const c0 = td(String(r.n ?? ""));
-      if (r.pit) c0.append(el("span", "tagx pit", "BOX"));
-      if (r.invalid) c0.append(el("span", "tagx inv", "ÉRV."));
-      if (r.yellow) c0.append(el("span", "tagx y", "SÁRGA"));
+      if (r.pit) c0.append(el("span", "tagx pit", T("BOX")));
+      if (r.invalid) c0.append(el("span", "tagx inv", T("ÉRV.")));
+      if (r.yellow) c0.append(el("span", "tagx y", T("SÁRGA")));
       td(Fmt.lap(r.time), "lt");
       [r.s1, r.s2, r.s3].forEach((s, i) => td(n(s, 2), s && bs[i] && Math.abs(s - bs[i]) < 0.0005 ? "s-p" : ""));
       td(r.pos ? "P" + r.pos : "–");
@@ -32,7 +32,7 @@ App.register({
     });
     $("#l-table tbody").replaceChildren(...rows);
     if (!rows.length) {
-      const tr = el("tr"); const c = el("td", "", "Még nincs befejezett kör ebben a sessionben.");
+      const tr = el("tr"); const c = el("td", "", T("Még nincs befejezett kör ebben a sessionben."));
       c.colSpan = 17; c.style.textAlign = "left"; c.style.color = "var(--muted)"; tr.append(c);
       $("#l-table tbody").append(tr);
     }

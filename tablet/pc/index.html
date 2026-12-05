@@ -15,6 +15,8 @@ body { padding: 14px 16px 16px; }
 .glass { background: linear-gradient(150deg, rgba(255,255,255,.12), rgba(255,255,255,.07) 45%, rgba(255,255,255,.03));
   border: 1px solid var(--edge); border-top-color: var(--edge-hi); border-radius: 18px; backdrop-filter: blur(18px);
   box-shadow: 0 18px 50px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12); padding: 14px 18px; margin-bottom: 12px; }
+.glass { overflow-wrap: anywhere; } .glass * { min-width: 0; }
+.pill { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; color: var(--muted); text-transform: uppercase; }
 h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
@@ -56,6 +58,7 @@ h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
     <span id="p-lmu" class="pill">LMU: –</span>
     <span id="p-vjoy" class="pill">vJoy: –</span>
     <span id="p-tab" class="pill">Tablet: –</span>
+    <button class="btn" id="lang" title="Nyelv / Language">EN</button>
   </div>
 </div>
 
@@ -100,8 +103,12 @@ h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
   <div id="log"></div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
 "use strict";
+I18N.apply(document.body);
+$lang();
+function $lang() { const b = document.getElementById("lang"); b.textContent = I18N.lang === "en" ? "HU" : "EN"; b.onclick = () => I18N.setLang(I18N.lang === "en" ? "hu" : "en"); }
 const $ = (s) => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const post = (p, b) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) }).then((r) => r.json());
@@ -110,25 +117,25 @@ let btnKey = "", logLen = 0;
 function render(s) {
   $("#url").textContent = s.url || "–";
   $("#flag-url").textContent = s.url ? s.url.replace(/\/$/, "") : "…";
-  $("#err").textContent = s.error || "";
-  const lmu = $("#p-lmu"); lmu.textContent = "LMU: " + s.lmu.text; lmu.className = "pill " + (s.lmu.cls || "");
-  const vj = $("#p-vjoy"); vj.textContent = "vJoy: " + (s.vjoy.ok ? "OK" : s.vjoy.ok === false ? "hiba" : "–");
-  vj.className = "pill " + (s.vjoy.ok ? "ok" : s.vjoy.ok === false ? "bad" : ""); vj.title = s.vjoy.text;
-  const tb = $("#p-tab"); tb.textContent = s.tablets ? `Tablet: ${s.tablets} csatlakozva` : "Tablet: nincs";
+  $("#err").textContent = TX(s.error) || "";
+  const lmu = $("#p-lmu"); lmu.textContent = "LMU: " + TX(s.lmu.text); lmu.className = "pill " + (s.lmu.cls || "");
+  const vj = $("#p-vjoy"); vj.textContent = "vJoy: " + (s.vjoy.ok ? "OK" : s.vjoy.ok === false ? T("hiba") : "–");
+  vj.className = "pill " + (s.vjoy.ok ? "ok" : s.vjoy.ok === false ? "bad" : ""); vj.title = TX(s.vjoy.text);
+  const tb = $("#p-tab"); tb.textContent = s.tablets ? T("Tablet: {n} csatlakozva", { n: s.tablets }) : T("Tablet: nincs");
   tb.className = "pill " + (s.tablets ? "ok" : "");
   const sh = s.share, ps = $("#p-share");
-  const st = { off: ["ki", ""], starting: ["indul…", "warn"], on: [`él · ${sh.viewers} néző`, "ok"], error: ["hiba", "bad"] }[sh.state] || ["–", ""];
+  const st = { off: [T("ki"), ""], starting: [T("indul…"), "warn"], on: [T("él · {n} néző", { n: sh.viewers }), "ok"], error: [T("hiba"), "bad"] }[sh.state] || ["–", ""];
   ps.textContent = st[0]; ps.className = "pill " + st[1];
   $("#share-row").style.display = sh.link ? "flex" : "none";
   $("#share-link").textContent = sh.link || "";
-  $("#share-btn").textContent = sh.state === "off" || sh.state === "error" ? "Megosztás indítása" : "Megosztás leállítása";
+  $("#share-btn").textContent = T(sh.state === "off" || sh.state === "error" ? "Megosztás indítása" : "Megosztás leállítása");
   $("#share-btn").dataset.on = sh.state === "off" || sh.state === "error" ? "1" : "0";
   $("#share-btn").disabled = !sh.exe;
   $("#share-new").style.display = sh.link ? "" : "none";
-  $("#share-err").textContent = sh.error || (sh.exe ? "" : "Hiányzik a tablet\\cloudflared.exe.");
+  $("#share-err").textContent = TX(sh.error) || (sh.exe ? "" : T("Hiányzik a tablet\\cloudflared.exe."));
   $("#s-sess").textContent = s.session || "–";
   $("#s-laps").textContent = s.laps;
-  $("#s-csv").textContent = s.csv ? "Mentve: naplo\\" + s.csv : "A körök a naplo\\ mappába mentődnek.";
+  $("#s-csv").textContent = s.csv ? T("Mentve: naplo\\{f}", { f: s.csv }) : T("A körök a naplo\\ mappába mentődnek.");
   const key = JSON.stringify(s.buttons) + s.vjoy.ok;
   if (key !== btnKey) {
     btnKey = key;
@@ -138,9 +145,9 @@ function render(s) {
       for (const [sign, g] of names) {
         const r = el("div", "b");
         r.append(el("span", "n", it.nev + (sign ? " " + sign : "")), el("span", "v", "#" + g));
-        const b = el("button", "btn", "Teszt");
+        const b = el("button", "btn", T("Teszt"));
         b.disabled = !s.vjoy.ok;
-        b.onclick = async () => { const j = await post("/api/test", { gomb: g }); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 200); if (!j.ok) b.textContent = "hiba"; };
+        b.onclick = async () => { const j = await post("/api/test", { gomb: g }); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 200); if (!j.ok) b.textContent = T("hiba"); };
         r.append(b);
         rows.push(r);
       }
@@ -151,7 +158,7 @@ function render(s) {
     logLen = s.logs.length;
     const box = $("#log");
     const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
-    box.replaceChildren(...s.logs.map((l) => { const d = el("div", /FIGYELEM|hiba|foglalt|vJoy:/i.test(l.text) ? "w" : ""); d.append(el("span", "t", l.time), document.createTextNode(l.text)); return d; }));
+    box.replaceChildren(...s.logs.map((l) => { const d = el("div", /FIGYELEM|hiba|foglalt|vJoy:/i.test(l.text) ? "w" : ""); d.append(el("span", "t", l.time), document.createTextNode(TX(l.text))); return d; }));
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
 }

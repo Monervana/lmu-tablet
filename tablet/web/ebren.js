@@ -76,7 +76,7 @@ const Ebren = {
     if (b) {
       b.classList.toggle("awake", ok && this.on && this.mode === "lock");
       b.classList.toggle("awake-weak", ok && this.on && this.mode === "video");
-      b.title = ok && this.on ? "Teljes képernyő · a kijelző nem alszik el" : "Teljes képernyő (a kijelző ébren marad)";
+      b.title = T(ok && this.on ? "Teljes képernyő · a kijelző nem alszik el" : "Teljes képernyő (a kijelző ébren marad)");
     }
   },
 

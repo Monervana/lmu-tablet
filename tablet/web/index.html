@@ -27,6 +27,7 @@
     <button data-tab="log">Napló</button>
   </nav>
   <span id="session" class="session"></span>
+  <button id="btn-lang" class="icon lang" title="Nyelv / Language">EN</button>
   <button id="btn-fs" class="icon" aria-label="Teljes képernyő">⛶</button>
 </header>
 
@@ -301,6 +302,13 @@
 
 <div id="toast" class="toast"></div>
 
+<script src="i18n.js"></script>
+<script>
+  I18N.apply(document.body);
+  // a gomb a MASIK nyelvet mutatja: oda valt
+  (() => { const b = document.getElementById("btn-lang"); b.textContent = I18N.lang === "en" ? "HU" : "EN";
+    b.addEventListener("click", () => I18N.setLang(I18N.lang === "en" ? "hu" : "en")); })();
+</script>
 <script src="ebren.js"></script>
 <script src="core.js"></script>
 <script src="race.js"></script>

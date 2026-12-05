@@ -10,9 +10,9 @@ App.register({
     let cfg = { available: false, items: [] };
     try { cfg = await (await fetch("/api/buttons")).json(); } catch (e) { /* - */ }
     this.available = cfg.available || App.DEMO;
-    $("#b-note").textContent = App.DEMO ? "Demó mód: a gombok csak felvillannak, nem nyomnak semmit."
-      : cfg.available ? "" : "A vJoy nem elérhető a PC-n" + (cfg.error ? `: ${cfg.error}` : "") +
-        " – nézd meg az LMU Tablet ablakát a PC-n (vJoy újra).";
+    $("#b-note").textContent = App.DEMO ? T("Demó mód: a gombok csak felvillannak, nem nyomnak semmit.")
+      : cfg.available ? "" : T("A vJoy nem elérhető a PC-n") + (cfg.error ? `: ${TX(cfg.error)}` : "") +
+        T(" – nézd meg az LMU Tablet ablakát a PC-n (vJoy újra).");
     const pads = cfg.items.filter((x) => x.kind === "pad");
     const knobs = cfg.items.filter((x) => x.kind === "knob");
     $("#b-pads").replaceChildren(...pads.map((it, i) => this.button(it.nev, it.gombok[0], (i + Math.floor(i / 4)) % 2 ? " red" : "")));
@@ -54,8 +54,8 @@ App.register({
     try {
       const r = await fetch("/api/press", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gomb }) });
       const j = await r.json();
-      if (j.ok) flash(); else { flash("err"); App.toast(j.error || "Nem sikerült"); }
-    } catch (e) { flash("err"); App.toast("Nincs kapcsolat a PC-vel"); }
+      if (j.ok) flash(); else { flash("err"); App.toast(TX(j.error) || T("Nem sikerült")); }
+    } catch (e) { flash("err"); App.toast(T("Nincs kapcsolat a PC-vel")); }
   },
 
   onSlow(m) {

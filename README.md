@@ -6,7 +6,8 @@
 > racing line, a 3D speed "wall", corner-by-corner analysis against your best lap, fuel/VE &
 > tyre strategy, an F1-style G-force meter, touch buttons (via vJoy) and a lap log. Friends can
 > watch live through a free Cloudflare quick tunnel – no install needed on their side.
-> Windows + Python 3 (standard library only). The UI and docs are in Hungarian.
+> Windows + Python 3 (standard library only). The UI is available in **English and Hungarian**
+> (EN/HU button in the top bar; defaults to the browser language). The docs are in Hungarian.
 
 ## Követelmények
 - Windows, Python 3.10+ (csak az alapkönyvtár kell, `pip install` nincs).
@@ -26,6 +27,8 @@ Két külön program, mindkettő dupla kattintással indul:
 Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap).
 
 ## LMU Tablet
+- Nyelv: magyar / angol – a felső sáv EN/HU gombjával, böngészőnként megjegyzi (alapból a
+  böngésző nyelve; a PC-s ablakban is van ilyen gomb). Szótár: `tablet\web\i18n.js`.
 - Indítás után a PC-n megnyílik egy kis ablak a címmel; ezt kell megnyitni a tablet
   Chrome-jában: `http://<PC IP>:8397/`. Játék nélküli próba: `...:8397/?demo`.
 - Fülek: Verseny, Térkép, 3D, Elemzés, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések

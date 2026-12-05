@@ -28,7 +28,7 @@
     $("#m-label").value = view.label;
     $("#m-only").value = view.only;
     $("#m-flip").classList.toggle("on", view.flip);
-    $("#m-mode").textContent = view.mode === "follow" ? "◎ Követő nézet" : "▣ Teljes pálya";
+    $("#m-mode").textContent = T(view.mode === "follow" ? "◎ Követő nézet" : "▣ Teljes pálya");
     $("#m-mode").classList.toggle("on", view.mode === "follow");
     $("#m-zoomrow").style.display = view.mode === "follow" ? "" : "none";
     $("#m-head").classList.toggle("on", view.headUp);
@@ -68,12 +68,12 @@
               edges: m.edges, elev: m.elev, key, full: filled.length === n };
     geo = null;
     if (changedKey) loadView();
-    const src = m.source === "own" ? `Pálya: saját tiszta körödből ✓ (${m.ownLaps} kör)`
-      : m.source === "field" ? "Pálya: a mezőnyből – egy tiszta saját kör pontosítja"
-        : `Feltérképezés a mezőnyből: ${Math.round(m.coverage * 100)}%`;
+    const src = m.source === "own" ? T("Pálya: saját tiszta körödből ✓ ({n} kör)", { n: m.ownLaps })
+      : m.source === "field" ? T("Pálya: a mezőnyből – egy tiszta saját kör pontosítja")
+        : T("Feltérképezés a mezőnyből: {p}%", { p: Math.round(m.coverage * 100) });
     $("#m-learn").textContent = src;
     $("#m-learn").className = "lbl" + (m.source === "own" ? " ok" : "");
-    $("#m-width").textContent = m.edges ? "Aszfaltsáv: a forgalomból tanulva ✓" : "Aszfaltsáv: tanulás alatt (1-2 kör)";
+    $("#m-width").textContent = T(m.edges ? "Aszfaltsáv: a forgalomból tanulva ✓" : "Aszfaltsáv: tanulás alatt (1-2 kör)");
     App.trackData = track;                // a 3D nezet is ebbol dolgozik
   }
 
@@ -178,7 +178,7 @@
       ctx.fillStyle = "rgba(154,163,178,.8)";
       ctx.font = "600 15px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Várakozás az autók pozíciójára…", W / 2, H / 2);
+      ctx.fillText(T("Várakozás az autók pozíciójára…"), W / 2, H / 2);
       return;
     }
     const pulse = 0.55 + 0.45 * Math.sin(now / 180);
@@ -387,9 +387,9 @@
     $$("#m-sectors .msec").forEach((d, i) => {
       const y = flags.fcy || flags.sy[i];
       d.classList.toggle("yellow", y);
-      $("b", d).textContent = flags.fcy ? "FCY" : y ? "SÁRGA" : "zöld";
+      $("b", d).textContent = flags.fcy ? "FCY" : T(y ? "SÁRGA" : "ZÖLD");
     });
-    $("#m-raw").textContent = flags.raw.length ? "nyers jelzés: " + flags.raw.join(" · ") : "";
+    $("#m-raw").textContent = flags.raw.length ? T("nyers jelzés: ") + flags.raw.join(" · ") : "";
     const counts = {};
     for (const c of m.cars || []) counts[c[6]] = (counts[c[6]] || 0) + 1;
     const key = JSON.stringify(counts);
@@ -422,13 +422,13 @@
         let armed = 0;
         rb.addEventListener("click", async () => {
           if (Date.now() - armed > 3000) {
-            armed = Date.now(); rb.textContent = "Biztos? Koppints újra"; rb.classList.add("on");
-            setTimeout(() => { rb.textContent = "↺ Pálya újratanulása"; rb.classList.remove("on"); }, 3000);
+            armed = Date.now(); rb.textContent = T("Biztos? Koppints újra"); rb.classList.add("on");
+            setTimeout(() => { rb.textContent = T("↺ Pálya újratanulása"); rb.classList.remove("on"); }, 3000);
             return;
           }
-          armed = 0; rb.textContent = "↺ Pálya újratanulása"; rb.classList.remove("on");
-          try { await fetch("/api/map-reset", { method: "POST" }); App.toast("A pálya újratanulása elindult"); }
-          catch (e) { App.toast("Nincs kapcsolat a PC-vel"); }
+          armed = 0; rb.textContent = T("↺ Pálya újratanulása"); rb.classList.remove("on");
+          try { await fetch("/api/map-reset", { method: "POST" }); App.toast(T("A pálya újratanulása elindult")); }
+          catch (e) { App.toast(T("Nincs kapcsolat a PC-vel")); }
         });
       }
       new ResizeObserver(() => { if (visible) resize(); }).observe($("#map"));

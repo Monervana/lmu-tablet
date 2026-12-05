@@ -3,8 +3,8 @@
 
 App.register({
   ELEC: [
-    ["bb", "BB", "elöl %"], ["tc", "TC", ""], ["slip", "TC SLIP", ""], ["cut", "TC CUT", ""],
-    ["abs", "ABS", ""], ["map", "MOTOR MAP", ""], ["mig", "MIGRÁCIÓ", ""], ["arbF", "STAB ELÖL", ""], ["arbR", "STAB HÁTUL", ""],
+    ["bb", "BB", T("elöl %")], ["tc", "TC", ""], ["slip", "TC SLIP", ""], ["cut", "TC CUT", ""],
+    ["abs", "ABS", ""], ["map", T("MOTOR MAP"), ""], ["mig", T("MIGRÁCIÓ"), ""], ["arbF", T("STAB ELÖL"), ""], ["arbR", T("STAB HÁTUL"), ""],
   ],
   elec: {},
   prevElec: {},
@@ -38,7 +38,7 @@ App.register({
   },
 
   onSlow(m) {
-    $("#r-lapno").textContent = "KÖR " + m.lap;
+    $("#r-lapno").textContent = T("KÖR {n}", { n: m.lap });
     $("#r-last").textContent = Fmt.lap(m.lastLap);
     $("#r-best").textContent = Fmt.lap(m.bestLap);
     this.sectors(m.sectors);
@@ -47,8 +47,8 @@ App.register({
     $("#r-clsof").textContent = `/ ${m.clsCount} ${m.clsTag}`;
     $("#r-pos").textContent = "P" + m.pos;
     const st = m.strat || {};
-    if (st.timeLeft != null) { $("#r-left-lbl").textContent = "HÁTRA (IDŐ)"; $("#r-left").textContent = Fmt.clock(st.timeLeft); }
-    else if (st.lapsToGo != null) { $("#r-left-lbl").textContent = "HÁTRA (KÖR)"; $("#r-left").textContent = Math.ceil(st.lapsToGo); }
+    if (st.timeLeft != null) { $("#r-left-lbl").textContent = T("HÁTRA (IDŐ)"); $("#r-left").textContent = Fmt.clock(st.timeLeft); }
+    else if (st.lapsToGo != null) { $("#r-left-lbl").textContent = T("HÁTRA (KÖR)"); $("#r-left").textContent = Math.ceil(st.lapsToGo); }
     else { $("#r-left").textContent = "–"; }
     $("#r-gap-a").textContent = m.pos > 1 && m.gapAhead > 0 ? Fmt.sec(m.gapAhead, 1) : "–";
     $("#r-gap-b").textContent = m.gapBehind > 0 ? Fmt.sec(m.gapBehind, 1) : "–";
@@ -62,7 +62,7 @@ App.register({
       const x = this.elec[k];
       if (k === "bb") {
         x.b.textContent = e.bb > 0 && e.bb < 100 ? e.bb.toFixed(1) : "–";
-        x.s.textContent = "elöl %";
+        x.s.textContent = T("elöl %");
       } else {
         const [val, max] = e[k] || [0, 0];
         x.b.textContent = max > 0 ? val : "–";
@@ -80,8 +80,8 @@ App.register({
     if (v == null || !isFinite(v) || Math.abs(v) < 0.05) { node.textContent = ""; node.className = ""; return; }
     // elotted: csokkeno kulonbseg = jo; mogotted: novekvo = jo
     const good = ahead ? v < 0 : v > 0;
-    const word = ahead ? (v < 0 ? "közelítesz" : "távolodik") : (v > 0 ? "lehagyod" : "közelít");
-    node.textContent = `${Fmt.signed(v, 1)} mp/kör · ${word}`;
+    const word = T(ahead ? (v < 0 ? "közelítesz" : "távolodik") : (v > 0 ? "lehagyod" : "közelít"));
+    node.textContent = T("{v} mp/kör · {word}", { v: Fmt.signed(v, 1), word });
     node.className = good ? "up" : "down";
   },
 
@@ -99,7 +99,7 @@ App.register({
       const live = s.curSector === i + 1;
       const v = cur != null ? cur : (live ? null : s.last[i]);
       $("b", box).textContent = v != null ? Fmt.sec(v, 2) : (live ? "…" : "–");
-      $("small", box).textContent = s.best[i] != null ? "legjobb " + Fmt.sec(s.best[i], 2) : "–";
+      $("small", box).textContent = s.best[i] != null ? T("legjobb {t}", { t: Fmt.sec(s.best[i], 2) }) : "–";
       box.className = "sec " + (cur != null ? color(cur, i) : (v != null ? color(v, i) : "")) + (live ? " live" : "");
       box.style.opacity = cur == null && !live && v != null ? ".75" : "1";
     });
@@ -113,8 +113,8 @@ App.register({
     $$("i", box).forEach((p, i) => {
       p.className = pts >= i + 1 ? "on" : pts > i ? "half" : "";
     });
-    $("#r-pen").textContent = n ? `${Fmt.num(pts, pts % 1 ? 1 : 0)} / ${n} pont` : (pts ? Fmt.num(pts, 1) + " pont" : "");
-    if (pen > 0) $("#r-pen").textContent += ` · ${pen} büntetés`;
+    $("#r-pen").textContent = n ? T("{p} / {n} pont", { p: Fmt.num(pts, pts % 1 ? 1 : 0), n }) : (pts ? T("{p} pont", { p: Fmt.num(pts, 1) }) : "");
+    if (pen > 0) $("#r-pen").textContent += T(" · {n} büntetés", { n: pen });
   },
 
   relative(m) {
@@ -123,12 +123,12 @@ App.register({
       const d = el("div", "rel-row" + (me ? " me" : "") + (r.pit ? " pit" : "") +
         (r.lapdiff > 0 ? " lapping" : r.lapdiff < 0 ? " lapped" : ""));
       d.append(el("span", "p", "P" + r.place), el("span", "ctag " + (["HY", "P2", "P3", "GTE", "GT3"].includes(r.cls) ? r.cls : "x"), r.cls),
-        el("span", "n", (r.pit ? "BOX · " : "") + r.name + (r.lapdiff ? ` (${r.lapdiff > 0 ? "+" : ""}${r.lapdiff})` : "")),
+        el("span", "n", (r.pit ? T("BOX · ") : "") + r.name + (r.lapdiff ? ` (${r.lapdiff > 0 ? "+" : ""}${r.lapdiff})` : "")),
         el("span", "g", me ? "" : Fmt.signed(r.gap, 1)));
       return d;
     };
     const rows = [...m.ahead.slice().reverse().map((r) => row(r)),
-      row({ place: m.pos, cls: m.clsTag, name: "TE", gap: 0, lapdiff: 0 }, true),
+      row({ place: m.pos, cls: m.clsTag, name: T("TE"), gap: 0, lapdiff: 0 }, true),
       ...m.behind.map((r) => row(r))];
     box.replaceChildren(...rows);
   },

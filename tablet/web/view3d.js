@@ -107,7 +107,7 @@
     if (App.trackData !== modelFor) buildModel();
     if (!model) {
       ctx.fillStyle = "rgba(154,163,178,.8)"; ctx.font = "600 15px system-ui, sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("A 3D nézethez előbb a pályát kell feltérképezni (Térkép fül)…", W / 2, H / 2);
+      ctx.fillText(T("A 3D nézethez előbb a pályát kell feltérképezni (Térkép fül)…"), W / 2, H / 2);
       return;
     }
     setupCam();
@@ -229,8 +229,8 @@
   function updateStats(me, lo, hi) {
     const delta = opt.color === "delta" && refArr();
     $(".v3-legend").classList.toggle("delta", !!delta);
-    $("#v3-vmax").textContent = delta ? "gyorsabb" : `${Math.round(hi)} km/h`;
-    $("#v3-vmin").textContent = delta ? "lassabb" : Math.round(lo);
+    $("#v3-vmax").textContent = delta ? T("gyorsabb") : `${Math.round(hi)} km/h`;
+    $("#v3-vmin").textContent = delta ? T("lassabb") : Math.round(lo);
     $("#v3-now").textContent = me ? `${Math.round(mySpeed(me))} km/h` : "–";
     $("#v3-best").textContent = fmtT(speed.bestTime);
     const ref = refArr(), d = $("#v3-delta");

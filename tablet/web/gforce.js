@@ -66,8 +66,8 @@ function updateReadout(lat, lon) {
   $("#tot").textContent = tot.toFixed(2);
   $("#lat").textContent = Math.abs(lat).toFixed(2);
   $("#lon").textContent = Math.abs(lon).toFixed(2);
-  $("#lat-lbl").textContent = lat > 0.05 ? "BAL KANYAR" : lat < -0.05 ? "JOBB KANYAR" : "OLDAL";
-  $("#lon-lbl").textContent = lon > 0.05 ? "FÉKEZÉS" : lon < -0.05 ? "GYORSÍTÁS" : "HOSSZ";
+  $("#lat-lbl").textContent = T(lat > 0.05 ? "BAL KANYAR" : lat < -0.05 ? "JOBB KANYAR" : "OLDAL");
+  $("#lon-lbl").textContent = T(lon > 0.05 ? "FÉKEZÉS" : lon < -0.05 ? "GYORSÍTÁS" : "HOSSZ");
 }
 
 // ---------------------------------------------------------------- rajzolas
@@ -148,7 +148,7 @@ function draw(now) {
   ctx.fillStyle = "rgba(154,163,178,.9)";
   ctx.textAlign = "center";
   ctx.font = `700 ${Math.max(9, size * 0.026)}px "Segoe UI", system-ui, sans-serif`;
-  const top = sgn > 0 ? "FÉK" : "GÁZ", bottom = sgn > 0 ? "GÁZ" : "FÉK";
+  const top = T(sgn > 0 ? "FÉK" : "GÁZ"), bottom = T(sgn > 0 ? "GÁZ" : "FÉK");
   const lab = (t, x, y) => {
     const w = ctx.measureText(t).width + 10;
     ctx.fillStyle = "rgba(8,10,16,.85)";

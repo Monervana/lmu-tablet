@@ -21,18 +21,18 @@
     const dv = r.vmin != null && m.vmin != null ? m.vmin - r.vmin : null;
     const thr = r.full != null && m.full != null ? m.full - r.full : null;         // + = kesobb teljes gaz
     if (m.dt > 0.04) {
-      if (dv != null && dv <= -3 && later != null && later >= 5) parts.push("túl későn fékeztél, emiatt lassabb lett a kanyar");
-      else if (dv != null && dv <= -3) parts.push(`lassabb voltál a csúcsponton (${dv} km/h)`);
-      if (later != null && later <= -5) parts.push(`${-later} m-rel korábban fékeztél`);
-      if (thr != null && thr >= 10) parts.push(`${thr} m-rel később adtál teljes gázt`);
-      if (!parts.length) parts.push("a kijárat / az utána következő egyenes volt lassabb");
+      if (dv != null && dv <= -3 && later != null && later >= 5) parts.push(T("túl későn fékeztél, emiatt lassabb lett a kanyar"));
+      else if (dv != null && dv <= -3) parts.push(T("lassabb voltál a csúcsponton ({dv} km/h)", { dv }));
+      if (later != null && later <= -5) parts.push(T("{m} m-rel korábban fékeztél", { m: -later }));
+      if (thr != null && thr >= 10) parts.push(T("{m} m-rel később adtál teljes gázt", { m: thr }));
+      if (!parts.length) parts.push(T("a kijárat / az utána következő egyenes volt lassabb"));
     } else if (m.dt < -0.04) {
-      if (dv != null && dv >= 3) parts.push(`gyorsabb a csúcsponton (+${dv} km/h)`);
-      if (later != null && later >= 5) parts.push(`${later} m-rel később fékeztél`);
-      if (thr != null && thr <= -10) parts.push(`${-thr} m-rel korábban teljes gáz`);
-      if (!parts.length) parts.push("jobb kijárat / egyenes");
+      if (dv != null && dv >= 3) parts.push(T("gyorsabb a csúcsponton (+{dv} km/h)", { dv }));
+      if (later != null && later >= 5) parts.push(T("{m} m-rel később fékeztél", { m: later }));
+      if (thr != null && thr <= -10) parts.push(T("{m} m-rel korábban teljes gáz", { m: -thr }));
+      if (!parts.length) parts.push(T("jobb kijárat / egyenes"));
       parts[0] = "✓ " + parts[0];
-    } else return "ugyanolyan, mint a legjobb";
+    } else return T("ugyanolyan, mint a legjobb");
     return parts.join(", ");
   }
 
@@ -47,7 +47,7 @@
     if (kind === "v") return `${a} <small class="${d > 0 ? "g" : "r"}">(${d > 0 ? "+" : "−"}${Math.abs(d)})</small>`;
     // fekpont: kesobb = jo jel (ha a kanyar nem lett lassabb); teljes gaz: korabban = jo
     const good = kind === "brake" ? d > 0 : d < 0;
-    return `${a}${unit} <small class="${good ? "g" : "r"}">${Math.abs(d)} m ${d > 0 ? "később" : "korábban"}</small>`;
+    return `${a}${unit} <small class="${good ? "g" : "r"}">${T(d > 0 ? "{m} m később" : "{m} m korábban", { m: Math.abs(d) })}</small>`;
   }
 
   // ------------------------------------------------------------ tabla
@@ -56,29 +56,29 @@
     if (!data || !data.ref) {
       box.replaceChildren();
       sum.innerHTML = "";
-      note.textContent = "Az összevetéshez egy érvényes, teljes saját kör kell (box és pályaelhagyás nélkül). Utána a következő köröd már összehasonlítható vele.";
+      note.textContent = T("Az összevetéshez egy érvényes, teljes saját kör kell (box és pályaelhagyás nélkül). Utána a következő köröd már összehasonlítható vele.");
       note.style.display = "";
       return;
     }
     if (!data.corners.length) {
       box.replaceChildren(); sum.innerHTML = "";
-      note.textContent = "Kanyarok felismerése… (az első érvényes körödből)";
+      note.textContent = T("Kanyarok felismerése… (az első érvényes körödből)");
       note.style.display = "";
       return;
     }
-    const refName = data.ref === "prev" ? "az előző legjobb" : "a legjobb";
+    const refName = T(data.ref === "prev" ? "az előző legjobb" : "a legjobb");
     let total = null, lapTxt;
     if (mode === "last") {
       if (data.lastIsBest && data.ref !== "prev") {
-        note.textContent = "Az előző köröd a legjobb köröd – a következő kör végén lesz mihez hasonlítani.";
+        note.textContent = T("Az előző köröd a legjobb köröd – a következő kör végén lesz mihez hasonlítani.");
         note.style.display = "";
       } else note.style.display = "none";
       if (data.lastTime != null && data.refTime != null) total = data.lastTime - data.refTime;
-      lapTxt = `Előző kör <b>${fmtT(data.lastTime)}</b>${data.lastValid === false ? ' <span class="an-bad">érvénytelen</span>' : ""}${data.lastIsBest ? ' <span class="an-good">új legjobb!</span>' : ""}`;
+      lapTxt = `${T("Előző kör")} <b>${fmtT(data.lastTime)}</b>${data.lastValid === false ? ` <span class="an-bad">${T("érvénytelen")}</span>` : ""}${data.lastIsBest ? ` <span class="an-good">${T("új legjobb!")}</span>` : ""}`;
     } else {
       note.style.display = "none";
       total = data.corners.reduce((s, c) => (c.cur && c.cur.dt != null ? s + c.cur.dt : s), 0);
-      lapTxt = "Mostani kör <b>eddig</b>";
+      lapTxt = `${T("Mostani kör")} <b>${T("eddig")}</b>`;
     }
     sum.innerHTML = `${lapTxt} · ${refName} ${fmtT(data.refTime)} · <b class="${dCls(total, 0.02)}">${fmtD(total, 3)}</b>`;
 
@@ -89,12 +89,12 @@
       const r = c.ref, m = c[mode];
       const row = el("div", "an-row" + (sel === c.k ? " sel" : "") + (worst.includes(c.k) ? " worst" : ""));
       row.innerHTML = `
-        <div class="an-k">K${c.k}</div>
+        <div class="an-k">${T("K")}${c.k}</div>
         <div class="an-dt ${dCls(m && m.dt)}">${m ? fmtD(m.dt) : "…"}</div>
         <div>${m ? diffTxt(m.brake, r && r.brake, "brake") : "–"}</div>
         <div>${m ? diffTxt(m.vmin, r && r.vmin, "v") : "–"}</div>
         <div>${m ? diffTxt(m.full, r && r.full, "full") : "–"}</div>
-        <div class="an-why">${m ? verdict(r, m) : mode === "cur" ? "még nem értél ide" : ""}</div>`;
+        <div class="an-why">${m ? verdict(r, m) : mode === "cur" ? T("még nem értél ide") : ""}</div>`;
       row.addEventListener("click", () => { sel = sel === c.k ? null : c.k; render(); dirty = true; });
       return row;
     }));
@@ -137,7 +137,7 @@
     const t = App.trackData;
     if (!t || !t.full) {
       ctx.fillStyle = "rgba(154,163,178,.8)"; ctx.font = "600 14px system-ui, sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("Előbb a pályát kell feltérképezni (Térkép fül)…", W / 2, H / 2);
+      ctx.fillText(T("Előbb a pályát kell feltérképezni (Térkép fül)…"), W / 2, H / 2);
       return;
     }
     if (!geo || geoFor !== t) { geo = makeGeo(t); geoFor = t; }
@@ -180,7 +180,7 @@
       let nx = -(yb - ya), ny = xb - xa; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
       if ((x - cx) * nx + (y - cy) * ny < 0) { nx = -nx; ny = -ny; }       // a palyan kivulre
       const m = c[mode], d = m && m.dt;
-      const txt = d == null ? `K${c.k}` : `K${c.k} ${fmtD(d)}`;
+      const txt = d == null ? `${T("K")}${c.k}` : `${T("K")}${c.k} ${fmtD(d)}`;
       ctx.font = "800 12px system-ui, sans-serif";
       const w = ctx.measureText(txt).width + 12;
       // ha atfedne egy mar kirakott cimket, kijjebb toljuk

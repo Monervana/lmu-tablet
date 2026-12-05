@@ -44,7 +44,18 @@ body {
   box-shadow: 0 18px 50px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
 .card { padding: 12px 16px; min-width: 0; }
-.lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+.lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; color: var(--muted); text-transform: uppercase; overflow-wrap: anywhere; }
+
+/* ---- hosszu szovegek: semmi ne logjon ki a dobozabol (pl. angolul hosszabbak a feliratok) ----
+   - a kartyakon beluli elemek osszehuzodhatnak a kartya szelessegere (flex/grid min-width)
+   - a szovegek tordelnek, a nagyon hosszu szavak (fajlnevek) is
+   - a nagy szamokat a core.js "fit" resze szukseg eseten kicsinyiti */
+.glass *, .banner * { min-width: 0; }
+.glass b { white-space: nowrap; }   /* az ertekek egy sorban maradnak; ha nem ferne el, a core.js kicsinyiti */
+.glass, .banner, .hint, .verdict, .an-why, .an-note, .an-sum, .toast { overflow-wrap: anywhere; }
+.pill, .seg button, .mbtn, .tbtn { overflow: hidden; text-overflow: ellipsis; }
+.tabs button { flex: none; }        /* a fulsor inkabb gorgessen, mint hogy levagja a neveket */
+.mbtn { white-space: normal; line-height: 1.2; }
 .hint { white-space: normal; font-weight: 600; letter-spacing: .3px; text-transform: none; opacity: .75; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 b { font-weight: 700; }
@@ -68,6 +79,7 @@ b { font-weight: 700; }
 }
 .tabs button.on { color: var(--text); background: linear-gradient(160deg, rgba(255,77,79,.5), rgba(198,40,40,.3)); border-color: rgba(255,120,120,.5); }
 .session { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.icon.lang { font-size: 12px; font-weight: 800; letter-spacing: .5px; }
 .icon.awake-weak { color: #ffd19a; border-color: rgba(255,165,58,.6); box-shadow: 0 0 14px rgba(255,165,58,.4); background: rgba(255,165,58,.18); }
 .icon.awake { color: #9ff0c1; border-color: rgba(54,208,122,.6); box-shadow: 0 0 14px rgba(54,208,122,.45); background: rgba(54,208,122,.2); }
 .icon {
@@ -395,7 +407,7 @@ table.laps { width: 100%; border-collapse: collapse; font-size: 14px; }
 .laps td .tagx.y { background: rgba(255,216,77,.25); color: #ffe98f; }
 .laps td.s-p { color: #d6b4ff; } .laps td.s-g { color: #6cf0a4; }
 
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; padding: 10px 18px; border-radius: 12px; font-size: 14px;
+.toast { max-width: calc(100vw - 32px); text-align: center; position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; padding: 10px 18px; border-radius: 12px; font-size: 14px;
   background: rgba(30,34,44,.9); border: 1px solid var(--edge); backdrop-filter: blur(12px); transition: opacity .25s, transform .25s; pointer-events: none; z-index: 20; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -411,6 +423,22 @@ table.laps { width: 100%; border-collapse: collapse; font-size: 14px; }
   .knob-grid { grid-template-columns: 1fr; }
   .hist-card { min-height: 180px; }
   .car-layout { min-height: 440px; }
+}
+@media (max-width: 640px) {
+  /* Elemzes: a "Mi tortent" kulon sorba kerul a kanyar adatai ala */
+  .an-row { grid-template-columns: 50px 56px 1fr 50px 1fr; gap: 6px; font-size: 13px; }
+  .an-head { font-size: 10px; letter-spacing: .02em; overflow-wrap: normal; }
+  .an-row .an-why { grid-column: 2 / -1; font-size: 12.5px; }
+  .an-head > div:last-child { display: none; }
+  .an-dt { font-size: 15px; }
+  /* Gumik: keskenyebb kozepresz, ket oszlopos adatok */
+  .car-layout { grid-template-columns: 1fr 30px 1fr; gap: 10px 6px; }
+  .car-shape { width: 26px; }
+  .car-shape::before { left: 6px; right: 6px; }
+  .tyre { padding: 8px 6px; }
+  .tyre .tname { flex-wrap: wrap; gap: 0 6px; }
+  .tstats { grid-template-columns: 1fr 1fr; }
+  .tsurf div { font-size: 14px; }
 }
 @media (max-height: 640px) and (orientation: landscape) {
   .delta { font-size: 64px; }

@@ -111,12 +111,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(APP.status())
         name = "index.html" if path == "/" else path.lstrip("/")
         full = os.path.normpath(os.path.join(PC_DIR, name))
-        if not full.startswith(PC_DIR) or not os.path.isfile(full):
+        if path == "/i18n.js":                     # a nyelvi szotar kozos a tablet feluletevel
+            full = os.path.join(HERE, "web", "i18n.js")
+        elif not full.startswith(PC_DIR) or not os.path.isfile(full):
             return self.send_error(404)
         with open(full, "rb") as f:
             body = f.read()
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8" if full.endswith(".html") else "application/octet-stream")
+        self.send_header("Content-Type", "text/html; charset=utf-8" if full.endswith(".html")
+                         else "text/javascript; charset=utf-8" if full.endswith(".js") else "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
