@@ -1,5 +1,21 @@
 # SimRacing (Le Mans Ultimate)
 
+> **English summary** – A second-screen race dashboard for *Le Mans Ultimate* that runs in a
+> tablet/phone browser. It reads the game's official shared memory (read-only, no game files are
+> modified) and shows: live timing & delta, a learned track map with sector flags and every car's
+> racing line, a 3D speed "wall", corner-by-corner analysis against your best lap, fuel/VE &
+> tyre strategy, an F1-style G-force meter, touch buttons (via vJoy) and a lap log. Friends can
+> watch live through a free Cloudflare quick tunnel – no install needed on their side.
+> Windows + Python 3 (standard library only). The UI and docs are in Hungarian.
+
+## Követelmények
+- Windows, Python 3.10+ (csak az alapkönyvtár kell, `pip install` nincs).
+- Le Mans Ultimate (a beépített shared memory-t olvassa, csak olvasás).
+- Érintőgombokhoz / MIDI-hez: vJoy meghajtó.
+- Megosztáshoz: `cloudflared.exe` a `tablet\` mappába (a Cloudflare hivatalos kiadásai
+  közül, a GitHubon: `cloudflare/cloudflared` → Releases → `cloudflared-windows-amd64.exe`,
+  átnevezve). Nincs a repóban.
+
 Két külön program, mindkettő dupla kattintással indul:
 
 | Indító | Mire való | Mappa |
@@ -45,7 +61,11 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 ## Mappák
 - `tablet\` – `main.py` (indítás, PC-s ablak), `telemetria.py` (LMU shared memory, stratégia,
   webszerver), `gombok.py` + `gombok.ini` (vJoy), `nezo.py` (nézői szerver + Cloudflare alagút), `palya.py` (pályatérkép),
+  `elemzes.py` (kanyarelemzés),
   `web\` (a tablet felülete), `pc\` (a PC-s ablak)
 - `midi\` – a MIDI kontroller programja és beállításai (`beallitasok.ini`), `midi_figyelo.bat`
 - `naplo\` – körnaplók és `zaszlo_debug.txt` (nincs verziókövetésben)
 - `_regi\` – archívum (nincs verziókövetésben)
+
+## Licenc
+MIT – lásd `LICENSE`.
