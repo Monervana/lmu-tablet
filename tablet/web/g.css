@@ -393,7 +393,33 @@ select { font: inherit; font-size: 13px; color: var(--text); background: rgba(0,
 .kval b { font-size: 34px; }
 
 /* ------------------------------------------------ NAPLO */
-.log-card { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+.log-grid { height: 100%; display: grid; grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; }
+.log-card, .recs-card { height: 100%; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.recs td:nth-child(2), .recs th:nth-child(2) { text-align: left; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.recs tr.cur td { background: rgba(255,77,79,.14); }
+.recs .rec-on { color: #ff8a8c; font-weight: 800; font-size: 11px; }
+.recs button { padding: 5px 10px; font-size: 12.5px; }
+.mbtn.small { padding: 5px 10px; font-size: 12px; width: auto; }
+/* visszajatszas: lejatszosav alul */
+.recbar { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 12px; border-radius: 16px; }
+.recbar[hidden] { display: none; }
+.recbar .mbtn { width: auto; flex: none; padding: 8px 12px; }
+.recbar .rb-play { min-width: 52px; font-size: 16px; }
+.recbar select { flex: none; }
+.rb-time { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.rb-track { position: relative; flex: 1; min-width: 120px; height: 30px; display: flex; align-items: center; }
+.rb-track input { width: 100%; margin: 0; accent-color: #ff4d4f; position: relative; z-index: 1; }
+.rb-laps { position: absolute; left: 8px; right: 8px; top: 0; bottom: 0; pointer-events: none; }
+.rb-laps i { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(255,255,255,.35); }
+.rb-laps b { position: absolute; top: -2px; transform: translateX(-50%); font-size: 9px; color: var(--muted); font-weight: 700; }
+.rb-label { flex: none; max-width: 260px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px), (orientation: portrait) {
+  .log-grid { height: auto; display: flex; flex-direction: column; }
+  .log-card, .recs-card { height: auto; max-height: 70vh; }
+  .recbar { flex-wrap: wrap; }
+  .rb-track { order: 9; flex-basis: 100%; }
+  .rb-label { display: none; }
+}
 .log-wrap { flex: 1; overflow: auto; }
 table.laps { width: 100%; border-collapse: collapse; font-size: 14px; }
 .laps th { position: sticky; top: 0; background: rgba(16,20,30,.95); font-size: 10.5px; color: var(--muted); letter-spacing: .5px; text-transform: uppercase; padding: 6px 8px; text-align: right; }

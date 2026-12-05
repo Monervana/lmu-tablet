@@ -157,6 +157,15 @@ const I18N = (() => {
     "BOX": "PIT", "ÉRV.": "INV.", "Még nincs befejezett kör ebben a sessionben.": "No completed lap in this session yet.",
     "mentve: naplo\\": "saved: naplo\\", "a körök a naplo\\ mappába mentődnek": "laps are saved to the naplo\\ folder",
     "hibás kérés": "bad request",
+    // ---------------------------------------------------------------- Felvetelek, visszajatszas
+    "LMU visszajátszás": "LMU replay", "▶ VISSZAJÁTSZÁS": "▶ REPLAY",
+    "FELVÉTELEK – KORÁBBI SESSIONÖK": "RECORDINGS – PAST SESSIONS", "↻ Frissítés": "↻ Refresh",
+    "Mikor": "When", "Pálya · autó · session": "Track · car · session", "Hossz": "Length", "Legjobb": "Best", "Méret": "Size",
+    "A program minden sessiont magától felvesz (csak a játékban töltött időt). Visszajátszásban minden fül működik: térkép, 3D, elemzés, stratégia, gumik. Fájlok: tablet\\felvetelek\\":
+      "Every session is recorded automatically (only the time spent on track). In replay every tab works: map, 3D, analysis, strategy, tyres. Files: tablet\\felvetelek\\",
+    "● Élő": "● Live", "Vissza az élő adathoz": "Back to live data",
+    "Még nincs felvétel. A következő sessionöd magától felvételre kerül.": "No recordings yet. Your next session will be recorded automatically.",
+    "felvétel folyik": "recording", "felvétel betöltése…": "loading recording…", "Visszajátszás": "Replay", "nincs ilyen felvétel": "recording not found",
     // ---------------------------------------------------------------- PC-s ablak
     "Nyisd meg a tablet Chrome böngészőjében": "Open this in the tablet's Chrome browser",
     "Másolás": "Copy",

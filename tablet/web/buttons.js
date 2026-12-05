@@ -6,7 +6,7 @@ App.register({
   available: false,
 
   async init() {
-    if (App.VIEW) return;   // nezoi modban nincs Gombok ful
+    if (App.VIEW || App.REC) return;   // nezoi modban / visszajatszaskor nincs Gombok ful
     let cfg = { available: false, items: [] };
     try { cfg = await (await fetch("/api/buttons")).json(); } catch (e) { /* - */ }
     this.available = cfg.available || App.DEMO;

@@ -31,6 +31,8 @@ const Fmt = {
 const App = {
   DEMO: /[?&]demo\b/.test(location.search),
   VIEW: /^\/v\//.test(location.pathname),   // tavoli nezo (Cloudflare link): csak olvasas
+  REC: new URLSearchParams(location.search).get("rec"),   // felvetel visszajatszasa
+  pb: { t: 0, speed: 1, paused: false },                   // a visszajatszas allapota
   modules: [],
   live: false,
   slow: null,
@@ -39,10 +41,10 @@ const App = {
   register(m) { this.modules.push(m); },
 
   start() {
-    if (this.VIEW) {   // a nezok nem nyomhatnak gombot: a Gombok ful ki sem kerul
+    if (this.VIEW || this.REC) {   // nezok / visszajatszas: a Gombok ful ki sem kerul
       $('#tabs button[data-tab="buttons"]').remove();
       $('.page[data-page="buttons"]').remove();
-      document.title = T("LMU élő – néző");
+      document.title = this.REC ? T("LMU visszajátszás") : T("LMU élő – néző");
     }
     try { this.tab = localStorage.getItem("tab") || "race"; } catch (e) { /* - */ }
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => this.show(b.dataset.tab)));
@@ -95,6 +97,7 @@ const App = {
   // --- kapcsolat
   connect() {
     if (this.VIEW) { this.poll(); return; }
+    if (this.REC) { this.playback(); return; }
     const es = new EventSource(this.DEMO ? "/stream?demo" : "/stream");
     es.onmessage = (e) => {
       let m;
@@ -102,6 +105,30 @@ const App = {
       this.handle(m);
     };
     es.onerror = () => { this.setStatus(T("nincs kapcsolat a PC-vel"), "bad"); this.setLive(false); };
+  },
+  // felvetel visszajatszasa: ugraskor / sebesseg- es szunetvaltaskor uj kapcsolat a megadott ponttol
+  playback() {
+    if (this.es) this.es.close();
+    const p = this.pb;
+    const url = `/stream?rec=${encodeURIComponent(this.REC)}&t=${p.t.toFixed(2)}&speed=${p.speed}${p.paused ? "&paused=1" : ""}`;
+    if (this.pb.pos == null) this.setStatus(T("felvétel betöltése…"), "warn");
+    const es = this.es = new EventSource(url);
+    es.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      this.handle(m);
+    };
+    es.onerror = () => {               // ne induljon ujra a regi ponttol: a mostani helyrol folytatjuk
+      es.close();
+      if (this.es !== es) return;
+      this.setStatus(T("nincs kapcsolat a PC-vel"), "bad");
+      setTimeout(() => { if (this.es === es) this.playback(); }, 1500);
+    };
+  },
+  pbSet(change) {
+    Object.assign(this.pb, change);
+    if ("t" in change) this.setLive(false);       // ugras: a terkep nyomvonalai ne huzodjanak at
+    this.playback();
   },
   // tavoli nezo: lekerdezes ~10/s (a Cloudflare gyors alagut nem engedi az SSE-t)
   async poll() {
@@ -126,6 +153,12 @@ const App = {
   },
 
   handle(m) {
+    if (m.t === "rec") {
+      if (m.pos != null) this.pb.pos = m.pos;
+      this.modules.forEach((x) => x.onRec && x.onRec(m));
+      return;
+    }
+    if (m.t === "state" && this.REC) { this.setStatus(T("▶ VISSZAJÁTSZÁS"), "warn"); this.setLive(m.s === "live"); return; }
     if (m.t === "state") {
       const map = { live: [T("élő"), "ok"], pause: [T("szünet"), "warn"], off: [T("nem fut"), "bad"] };
       const [txt, cls] = map[m.s] || map.off;
@@ -134,7 +167,10 @@ const App = {
       return;
     }
     if (m.t === "tel") {
-      if (!this.live) { this.setStatus(this.DEMO ? "DEMO" : T("élő"), this.DEMO ? "warn" : "ok"); this.setLive(true); }
+      if (!this.live) {
+        this.setStatus(this.REC ? T("▶ VISSZAJÁTSZÁS") : this.DEMO ? "DEMO" : T("élő"), this.DEMO || this.REC ? "warn" : "ok");
+        this.setLive(true);
+      }
       this.modules.forEach((x) => x.onFast && x.onFast(m));
       return;
     }
@@ -153,7 +189,7 @@ const App = {
   },
   setStatus(text, cls) {
     const p = $("#status");
-    p.textContent = (this.VIEW ? T("NÉZŐ · ") : "LMU: ") + text;
+    p.textContent = this.REC ? text : (this.VIEW ? T("NÉZŐ · ") : "LMU: ") + text;
     p.className = "pill" + (cls ? " " + cls : "");
   },
   setLive(on) {

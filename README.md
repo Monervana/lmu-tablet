@@ -5,7 +5,8 @@
 > modified) and shows: live timing & delta, a learned track map with sector flags and every car's
 > racing line, a 3D speed "wall", corner-by-corner analysis against your best lap, fuel/VE &
 > tyre strategy, an F1-style G-force meter, touch buttons (via vJoy) and a lap log. Friends can
-> watch live through a free Cloudflare quick tunnel – no install needed on their side.
+> watch live through a free Cloudflare quick tunnel – no install needed on their side. Every session is
+> recorded automatically and can be replayed later on the tablet (all tabs work in replay).
 > Windows + Python 3 (standard library only). The UI is available in **English and Hungarian**
 > (EN/HU button in the top bar; defaults to the browser language). The docs are in Hungarian.
 
@@ -51,6 +52,14 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   „Insecure origins treated as secure” → `http://<PC IP>:8397` → Enabled → Relaunch.
   Utána teljes képernyőn (⛶) a kijelző nem alszik el.
 
+## Felvételek és visszajátszás
+- A program minden sessiont magától felvesz (pálya + autó + session szerint külön fájlba,
+  csak a játékban töltött időt): `tablet\felvetelek\*.lmurec` (tömörített; 30 perc kb. 5–8 MB).
+- Visszanézés a tableten: Napló fül → Felvételek → ▶ Visszajátszás. Alul lejátszósáv
+  (szünet, 0.5×–16×, idővonal a körök jelölésével, „● Élő” vissza az élő adathoz).
+  Visszajátszásban minden fül működik: térkép, 3D, elemzés, stratégia, gumik, napló.
+- A régi felvételeket nem törli magától; a mappából bármikor törölhetők.
+
 ## Megosztás a haveroknak (Discord)
 - A PC-s ablakban „Megosztás indítása”: pár másodperc múlva megjelenik egy
   `https://….trycloudflare.com/v/<titkos-kód>/` link – ezt kell elküldeni.
@@ -64,7 +73,7 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 ## Mappák
 - `tablet\` – `main.py` (indítás, PC-s ablak), `telemetria.py` (LMU shared memory, stratégia,
   webszerver), `gombok.py` + `gombok.ini` (vJoy), `nezo.py` (nézői szerver + Cloudflare alagút), `palya.py` (pályatérkép),
-  `elemzes.py` (kanyarelemzés),
+  `elemzes.py` (kanyarelemzés), `felvetel.py` (felvétel és visszajátszás),
   `web\` (a tablet felülete), `pc\` (a PC-s ablak)
 - `midi\` – a MIDI kontroller programja és beállításai (`beallitasok.ini`), `midi_figyelo.bat`
 - `naplo\` – körnaplók és `zaszlo_debug.txt` (nincs verziókövetésben)

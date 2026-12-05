@@ -9,3 +9,5 @@ _regi/
 tablet/cloudflared.exe
 # a palyaterkepek a mezonybol tanult adatok, helyben maradnak
 tablet/palyak/
+# a session-felvetelek nagyok es szemelyesek, helyben maradnak
+tablet/felvetelek/

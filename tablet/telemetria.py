@@ -9,6 +9,7 @@ telemetriat es a webszervert adja; a gombokat a gombok.py kezeli.
 
 Tableten:  http://<a gep IP-cime>:8397/      Proba jatek nelkul:  ...:8397/?demo
 """
+import atexit
 import bisect
 import csv
 import ctypes
@@ -22,8 +23,10 @@ import socket
 import struct
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import felvetel
 import palya
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -72,6 +75,10 @@ TI_TEXT = {"car": (32, 64), "track": (96, 64), "model": (796, 30),
 TW = {"brakeT": (24, "<d"), "press": (120, "<d"), "wear": (152, "<d"), "flat": (177, "<?"),
       "carcass": (204, "<d"), "optimal": (236, "<f")}
 # ScoringInfoV01
+# rF2/LMU session-kodok -> rovid nev (a felvetelek nevehez)
+SESSION_NAMES = {0: "Test", 1: "P1", 2: "P2", 3: "P3", 4: "P4", 5: "Q1", 6: "Q2", 7: "Q3", 8: "Q4", 9: "Warmup",
+                 10: "R1", 11: "R2", 12: "R3", 13: "R4"}
+
 SI = {"session": (64, "<i"), "curET": (68, "<d"), "endET": (76, "<d"), "maxLaps": (84, "<i"),
       "lapDist": (88, "<d"), "numVeh": (104, "<i"), "phase": (108, "<B"), "yellow": (109, "<b"),
       "inRealtime": (115, "<?"), "cloud": (212, "<d"), "rain": (220, "<d"), "air": (228, "<d"),
@@ -714,6 +721,9 @@ class Telemetry:
         # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
         self.latest = {}
         self.seq = 0
+        # session-felvetel (a demot csak teszthez, REC_DEMO=1 kornyezeti valtozoval)
+        self.rec = felvetel.Recorder(enabled=not demo or bool(os.environ.get("REC_DEMO")))
+        atexit.register(self.rec.close)
 
     # --- olvasas
     def loop(self):
@@ -754,6 +764,9 @@ class Telemetry:
                 key = f"{sc['track']}|{t['car']}|{sc['session']}"
                 if key != self.model.key or (self.model.last_tlap is not None and t["lap"] < self.model.last_tlap):
                     self.model.reset(key)
+                    init = [("track", dumps(self.track.message()))] if self.track.key else []
+                    self.rec.key = None                       # ujrakezdett session is uj felvetel
+                    self.rec.session(key, f"{sc['track']} {t['car']} {SESSION_NAMES.get(sc['session'], sc['session'])}", init)
                 self.model.on_telemetry(t, me, sc["phase"])
                 try:
                     self.track.feed_player(t, bool(me and me["inPits"]))
@@ -953,6 +966,8 @@ class Telemetry:
         with self.lock:
             self.seq += 1
             self.latest[obj.get("t")] = (self.seq, msg)
+            if self.state == "live":
+                self.rec.add(obj.get("t"), msg, obj=obj)
             for q in self.clients:
                 if q.qsize() < 40:   # lassu kliens: inkabb eldobjuk
                     q.put(msg)
@@ -982,6 +997,8 @@ class Telemetry:
                     return self.stream()
                 if path == "/api/buttons":
                     return self.send_json(tel.buttons_cb())
+                if path == "/api/recs":
+                    return self.send_json({"recs": felvetel.listing(tel.rec.path if tel.rec.f else None, tel.rec.t)})
                 name = "index.html" if path == "/" else path.lstrip("/")
                 full = os.path.normpath(os.path.join(UI_DIR, name))
                 if not full.startswith(UI_DIR) or not os.path.isfile(full):
@@ -1019,7 +1036,26 @@ class Telemetry:
                 ok = tel.press_cb(btn)
                 return self.send_json({"ok": bool(ok) if ok is not None else True})
 
+            def playback(self, qs):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+
+                def write(js):
+                    self.wfile.write(f"data: {js}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                try:
+                    num = lambda k, d: float(qs.get(k, [d])[0])
+                    felvetel.play(write, qs["rec"][0], num("t", 0), num("speed", 1), qs.get("paused", ["0"])[0] == "1")
+                except (BrokenPipeError, ConnectionError, OSError, ValueError):
+                    pass
+
             def stream(self):
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                if "rec" in qs:
+                    return self.playback(qs)
                 src = tel.demo() if "demo" in self.path else tel
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")

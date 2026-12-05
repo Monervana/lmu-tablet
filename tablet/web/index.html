@@ -289,6 +289,7 @@
 
   <!-- ============================================================ NAPLO -->
   <section class="page" data-page="log">
+   <div class="log-grid">
     <div class="glass card log-card">
       <div class="row-between"><span class="lbl">KÖRNAPLÓ</span><span class="lbl" id="l-file"></span></div>
       <div class="log-wrap"><table class="laps" id="l-table">
@@ -297,8 +298,26 @@
         <tbody></tbody>
       </table></div>
     </div>
+    <div class="glass card recs-card" id="recs-card">
+      <div class="row-between"><span class="lbl">FELVÉTELEK – KORÁBBI SESSIONÖK</span><button class="mbtn small" id="recs-refresh">↻ Frissítés</button></div>
+      <div class="log-wrap"><table class="laps recs" id="recs-table">
+        <thead><tr><th>Mikor</th><th>Pálya · autó · session</th><th>Hossz</th><th>Kör</th><th>Legjobb</th><th>Méret</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <span class="lbl hint">A program minden sessiont magától felvesz (csak a játékban töltött időt). Visszajátszásban minden fül működik: térkép, 3D, elemzés, stratégia, gumik. Fájlok: tablet\felvetelek\</span>
+    </div>
+   </div>
   </section>
 </main>
+
+<div id="recbar" class="recbar glass" hidden>
+  <button class="mbtn" id="rb-live" title="Vissza az élő adathoz">● Élő</button>
+  <button class="mbtn rb-play" id="rb-play">❚❚</button>
+  <select id="rb-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select>
+  <span class="rb-time" id="rb-time">0:00 / 0:00</span>
+  <div class="rb-track"><input type="range" id="rb-slider" min="0" max="1" step="0.1" value="0"><div class="rb-laps" id="rb-laps"></div></div>
+  <span class="rb-label" id="rb-label"></span>
+</div>
 
 <div id="toast" class="toast"></div>
 
@@ -320,6 +339,7 @@
 <script src="elemzes.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
+<script src="felvetel.js"></script>
 <script>App.start();</script>
 </body>
 </html>
