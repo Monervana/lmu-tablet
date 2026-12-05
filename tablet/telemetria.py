@@ -188,7 +188,7 @@ class LmuReader:
             v.update(_text(vb, VS_TEXT, o))
             vx, vy, vz = struct.unpack_from("<3d", vb, o + 288)
             v["spd"] = math.sqrt(vx * vx + vy * vy + vz * vz)
-            v["x"], _, v["z"] = struct.unpack_from("<3d", vb, o + 264)   # mPos (vilagkoordinata, m)
+            v["x"], v["y"], v["z"] = struct.unpack_from("<3d", vb, o + 264)   # mPos (vilagkoordinata, m; y = magassag)
             vehs.append(v)
         info["vehs"] = vehs
         return info
@@ -229,6 +229,19 @@ class FakeReader:
         return (k * (620 * math.cos(a) + 170 * math.cos(3 * a + 0.4) + 60 * math.sin(5 * a)),
                 k * (360 * math.sin(a) + 110 * math.sin(2 * a + 1.0) - 50 * math.cos(4 * a)))
 
+    @staticmethod
+    def _elev(u):
+        a = 2 * math.pi * u
+        return 18 * math.sin(a + 0.5) + 6 * math.sin(3 * a)
+
+    def _place(self, u, off):
+        """Pont a palyagorben `off` m oldaleltolassal (bal = +) es magassaggal."""
+        ax, az = self._shape(u)
+        bx, bz = self._shape(u + 0.0005)
+        tx, tz = bx - ax, bz - az
+        ln = math.hypot(tx, tz) or 1
+        return ax - tz / ln * off, self._elev(u), az + tx / ln * off
+
     def _prof(self, frac):
         lat = lon = 0.0
         for a, b, la, lo in self.SEGS:
@@ -257,7 +270,7 @@ class FakeReader:
         ve = 1.0 - 0.0381 * (et / lt)
         wear = [0.0062 * (et / lt) * k for k in (1.0, 0.95, 1.12, 1.0)]
         brake = max(0.0, lon / 1.9) if lon > 0.3 else 0.0
-        px, pz = self._shape(frac)
+        px, py, pz = self._place(frac, 3.0 * math.sin(2 * math.pi * frac * 5))   # sajat versenyiv
         # minden 3. korben a 0.45-0.47 szakaszon a sajat auto kicsuszik (fu): az a kor nem szamit
         off = laps % 3 == 2 and 0.45 < frac < 0.47
         if off:
@@ -283,7 +296,7 @@ class FakeReader:
             "gapPlaceAhead": 1.4 + 0.1 * math.sin(et / 40), "gapPlaceBehind": 0.8 + 0.3 * math.sin(et / 33),
             "car": "TF Sport #33 Corvette Z06 GT3.R", "track": "Portimão", "model": "Corvette Z06 GT3.R",
             "cmpF": "Medium", "cmpR": "Medium", "acc": (lat * G, 0.0, lon * G), "spd": spd,
-            "clsId": 6, "dents": [0, 0, 1, 0, 0, 0, 0, 0], "wheels": tw, "pos": (px, 0.0, pz),
+            "clsId": 6, "dents": [0, 0, 1, 0, 0, 0, 0, 0], "wheels": tw, "pos": (px, py, pz),
         }
 
     def scoring(self):
@@ -305,8 +318,12 @@ class FakeReader:
                 "lapsBehindLeader": 0, "pitState": 0, "timeIntoLap": frac * lt, "estLap": lt,
                 "flag": 0, "bestLapS1": bl * 0.355, "bestLapS2": bl * 0.71,
                 "driver": name, "vehicle": f"{cls} #{10 + i * 7}", "cls": cls, "spd": self.TRACK / lt,
-                "x": self._shape(frac)[0] + (35 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0),
-                "z": self._shape(frac)[1] + (25 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0)})
+                "x": 0.0, "y": 0.0, "z": 0.0})
+            # mindenki mas versenyivet hasznal (oldaleltolas a palya szelessegen belul)
+            lx, ly, lz = self._place(frac, ((i % 5) - 2) * 1.3 + 2.2 * math.sin(2 * math.pi * frac * 7 + i))
+            if i % 4 == 1 and 0.60 < frac < 0.62:
+                lx, lz = lx + 35, lz + 25            # kicsuszas
+            vehs[-1]["x"], vehs[-1]["y"], vehs[-1]["z"] = lx, ly, lz
             # box utca a celegyenes mellett: minden 5. auto minden 2. korben azon jon, limiterrel,
             # es (mint a valodi tavoli autoknal) az mInPits/pitState sem jelzi
             if i % 5 == 3 and laps % 2 == 0 and (frac > 0.97 or frac < 0.03):
@@ -615,6 +632,7 @@ class Telemetry:
         self.last_laps_sent = -1
         self.track = palya.TrackMap(persist=not demo)
         self.track_sent = -1
+        self.speed_sent = (-1, 0.0)
         self.flag_raw = None
         # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
         self.latest = {}
@@ -676,6 +694,7 @@ class Telemetry:
                     "bb": round((1 - t["rbb"]) * 100, 1), "delta": round(t["delta"], 3),
                     "lapT": round(t["et"] - t["lapStart"], 2), "tcOn": t["tcOn"], "absOn": t["absOn"],
                     "car": t["car"], "track": t["track"],
+                    "bin": self.track.proj_b if self.track.key else None,     # sajat szakasz a 3D nezethez
                 })
             if sc and me and now - last_slow >= 1 / SLOW_HZ:
                 last_slow = now
@@ -690,6 +709,10 @@ class Telemetry:
                         if self.track.version != self.track_sent:
                             self.track_sent = self.track.version
                             self.broadcast(self.track.message())
+                        sv, st = self.speed_sent
+                        if self.track.key and self.track.spd_ver != sv and now - st >= 0.5:
+                            self.speed_sent = (self.track.spd_ver, now)
+                            self.broadcast(self.track.speed_message())
                     except Exception as e:
                         self.broadcast({"t": "err", "msg": "terkep: " + str(e)})
                     self.log_flags(sc)
@@ -929,6 +952,7 @@ class Telemetry:
                 q.put(dumps(src.laps_message()))
                 if src.track.key:
                     q.put(dumps(src.track.message()))
+                    q.put(dumps(src.track.speed_message()))
                 with src.lock:
                     src.clients.append(q)
                 try:

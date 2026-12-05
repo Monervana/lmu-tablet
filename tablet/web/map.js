@@ -1,18 +1,21 @@
 "use strict";
-// Terkep ful: a palya (a mezony mozgasabol tanulva), szektorzaszlok, autok pozicioja.
+// Terkep ful: a palya (tanult kozepvonal + hasznalt aszfaltsav), szektorzaszlok, autok valodi
+// oldalpoziciojaval; Teljes nezet es Koveto nagyitas nyomvonalakkal (ki milyen ivet megy).
 
 (() => {
   const CLS_COLOR = { HY: "#e5484d", P2: "#3e7bfa", P3: "#8e4ec6", GTE: "#30a46c", GT3: "#30a46c" };
-  const SEC_BASE = ["#c9d2e3", "#aab6cc", "#8f9bb3"];   // S1, S2, S3 alapszin (halvany kulonbseg)
+  const SEC_BASE = ["#c9d2e3", "#aab6cc", "#8f9bb3"];   // S1, S2, S3 alapszin (vonalas nezet)
+  const ASPHALT = ["#4a5163", "#444b5c", "#3e4555"];    // S1, S2, S3 aszfalt (szeles nezet)
+  const TRAIL_MS = 5000;
 
-  let track = null;          // {pts (suru), L, bin, s1, s2, done, coverage, key}
-  let cars = new Map();      // id -> {ld, spd, t, x, z, place, cls, num, fl, dispLd, dispX, dispZ}
+  let track = null;          // {pts, nx, nz, n, L, bin, s1, s2, edges, done, coverage, key}
+  const cars = new Map();    // id -> {ld, spd, t, x, z, place, cls, num, fl, dispLd, off, trail[]}
   let flags = { sy: [false, false, false], fcy: false, raw: [] };
   let visible = false;
-  let view = { rot: 0, flip: false, label: "num", only: "all" };
-  let geo = null;            // kepernyo-transzformacio (atmeretezeskor / beallitaskor ujraszamolva)
-  const cv = () => $("#map");
+  let view = { rot: 0, flip: false, label: "num", only: "all", mode: "full", zoom: 3, headUp: true };
+  let geo = null;
   let ctx = null, W = 0, H = 0, DPR = 1;
+  let lastTrail = 0;
 
   // ------------------------------------------------------------ beallitasok palyankent
   const optKey = () => "map:" + (track ? track.key : "");
@@ -20,11 +23,15 @@
     try { Object.assign(view, JSON.parse(localStorage.getItem(optKey()) || "{}")); } catch (e) { /* - */ }
     syncControls();
   }
-  function saveView() { try { localStorage.setItem(optKey(), JSON.stringify(view)); } catch (e) { /* - */ } geo = null; }
+  function saveView() { try { localStorage.setItem(optKey(), JSON.stringify(view)); } catch (e) { /* - */ } geo = null; syncControls(); }
   function syncControls() {
     $("#m-label").value = view.label;
     $("#m-only").value = view.only;
     $("#m-flip").classList.toggle("on", view.flip);
+    $("#m-mode").textContent = view.mode === "follow" ? "◎ Követő nézet" : "▣ Teljes pálya";
+    $("#m-mode").classList.toggle("on", view.mode === "follow");
+    $("#m-zoomrow").style.display = view.mode === "follow" ? "" : "none";
+    $("#m-head").classList.toggle("on", view.headUp);
   }
 
   // ------------------------------------------------------------ palya-adat
@@ -35,7 +42,6 @@
     const pts = new Array(n);
     const filled = [];
     raw.forEach((p, i) => { if (p) filled.push(i); });
-    // hianyzo szakaszok kitoltese a szomszedok kozti egyenessel (korkorosen)
     const gapOk = m.coverage > 0.9 ? n : 8;
     for (let k = 0; k < filled.length; k++) {
       const a = filled[k], b = filled[(k + 1) % filled.length];
@@ -48,9 +54,18 @@
         }
       }
     }
+    // bal oldali normalisok (a haladasi iranyhoz kepest) - ugyanugy, mint a szerveren
+    const nx = new Float32Array(n), nz = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i - 2 + n) % n], b = pts[(i + 2) % n];
+      if (!a || !b) continue;
+      const tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz) || 1;
+      nx[i] = -tz / l; nz[i] = tx / l;
+    }
     const key = `${m.track}|${Math.round(m.length)}`;
     const changedKey = !track || track.key !== key;
-    track = { pts, n, L: m.length, bin: m.bin, s1: m.s1, s2: m.s2, done: m.done, coverage: m.coverage, key };
+    track = { pts, nx, nz, n, L: m.length, bin: m.bin, s1: m.s1, s2: m.s2, done: m.done, coverage: m.coverage,
+              edges: m.edges, elev: m.elev, key, full: filled.length === n };
     geo = null;
     if (changedKey) loadView();
     const src = m.source === "own" ? `Pálya: saját tiszta körödből ✓ (${m.ownLaps} kör)`
@@ -58,8 +73,14 @@
         : `Feltérképezés a mezőnyből: ${Math.round(m.coverage * 100)}%`;
     $("#m-learn").textContent = src;
     $("#m-learn").className = "lbl" + (m.source === "own" ? " ok" : "");
+    $("#m-width").textContent = m.edges ? "Aszfaltsáv: a forgalomból tanulva ✓" : "Aszfaltsáv: tanulás alatt (1-2 kör)";
+    App.trackData = track;                // a 3D nezet is ebbol dolgozik
   }
 
+  function binAt(ld) {
+    const n = track.n;
+    return ((Math.round(ld / track.bin) % n) + n) % n;
+  }
   function posAt(ld) {
     if (!track) return null;
     const n = track.n;
@@ -71,10 +92,24 @@
     if (!b) return a;
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   }
+  // az auto oldaleltolasa a kozepvonaltol (a lapDist koruli +-8 szakaszon a legkozelebbi pont)
+  function lateral(c) {
+    if (!track || !track.full) return 0;
+    const n = track.n, h = binAt(c.ld);
+    let best = 1e18, bb = h;
+    for (let d = -8; d <= 8; d++) {
+      const i = (h + d + n) % n, p = track.pts[i];
+      const dd = (c.x - p[0]) ** 2 + (c.z - p[1]) ** 2;
+      if (dd < best) { best = dd; bb = i; }
+    }
+    if (best > 30 * 30) return 0;
+    const p = track.pts[bb];
+    return (c.x - p[0]) * track.nx[bb] + (c.z - p[1]) * track.nz[bb];
+  }
 
   // ------------------------------------------------------------ kepernyo
   function resize() {
-    const c = cv();
+    const c = $("#map");
     const r = c.getBoundingClientRect();
     DPR = Math.min(3, window.devicePixelRatio || 1);
     W = r.width; H = r.height;
@@ -84,14 +119,13 @@
   }
 
   function rotPt(x, z) {
-    // alap: x jobbra, z felfele; utana forgatas 90 fokonkent + tukrozes
     let u = x, v = -z;
     for (let k = 0; k < view.rot; k++) [u, v] = [-v, u];
     if (view.flip) u = -u;
     return [u, v];
   }
 
-  function makeGeo() {
+  function makeFullGeo() {
     const src = [];
     if (track) track.pts.forEach((p) => p && src.push(p));
     else cars.forEach((c) => src.push([c.x, c.z]));
@@ -103,25 +137,43 @@
     }
     const pad = 34;
     const s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0));
-    const ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = (H - (y1 - y0) * s) / 2 - y0 * s;
-    return { s, ox, oy };
-  }
-  function scr(p) {
-    const [u, v] = rotPt(p[0], p[1]);
-    return [geo.ox + u * geo.s, geo.oy + v * geo.s];
+    return { s, ox: (W - (x1 - x0) * s) / 2 - x0 * s, oy: (H - (y1 - y0) * s) / 2 - y0 * s, ang: 0 };
   }
 
-  function sectorOf(ld) {
-    if (!track || track.s1 == null || track.s2 == null) return null;
-    return ld < track.s1 ? 0 : ld < track.s2 ? 1 : 2;
+  // koveto nezet: a sajat auto kozepen, opcionalisan a haladasi irany felfele
+  function makeFollowGeo(me) {
+    if (!me || !me.disp) return makeFullGeo();
+    const s = view.zoom;
+    const [u, v] = rotPt(me.disp[0], me.disp[1]);
+    let ang = 0;
+    if (view.headUp && track && track.full) {
+      const b = binAt(me.dispLd), p = track.pts[b], q = track.pts[(b + 3) % track.n];
+      const [pu, pv] = rotPt(p[0], p[1]), [qu, qv] = rotPt(q[0], q[1]);
+      ang = -Math.PI / 2 - Math.atan2(qv - pv, qu - pu);       // a haladasi irany legyen felfele
+    }
+    return { s, ox: W / 2 - u * s, oy: H * 0.62 - v * s, ang, cx: W / 2, cy: H * 0.62 };
   }
+
+  function scr(p) {
+    const [u, v] = rotPt(p[0], p[1]);
+    let x = geo.ox + u * geo.s, y = geo.oy + v * geo.s;
+    if (geo.ang) {
+      const c = Math.cos(geo.ang), s = Math.sin(geo.ang), dx = x - geo.cx, dy = y - geo.cy;
+      x = geo.cx + dx * c - dy * s; y = geo.cy + dx * s + dy * c;
+    }
+    return [x, y];
+  }
+  const edgePt = (i, off) => [track.pts[i][0] + track.nx[i] * off, track.pts[i][1] + track.nz[i] * off];
 
   // ------------------------------------------------------------ rajzolas
   function draw(now) {
     if (!ctx) resize();
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    if (!geo) geo = makeGeo();
+    const list = updateCars(now);
+    const me = list.find((c) => c.fl & 1);
+    if (view.mode === "follow") geo = makeFollowGeo(me);
+    else if (!(geo && geo.full)) { geo = makeFullGeo(); if (geo) geo.full = true; }
     if (!geo) {
       ctx.fillStyle = "rgba(154,163,178,.8)";
       ctx.font = "600 15px system-ui, sans-serif";
@@ -131,78 +183,118 @@
     }
     const pulse = 0.55 + 0.45 * Math.sin(now / 180);
     if (track) drawTrack(pulse);
-    drawCars(now);
+    if (view.mode === "follow") drawTrails(list, now);
+    drawCars(list);
+  }
+
+  function segments() {
+    const n = track.n;
+    const b1 = track.s1 != null ? Math.round(track.s1 / track.bin) : null;
+    const b2 = track.s2 != null ? Math.round(track.s2 / track.bin) : null;
+    return b1 != null && b2 != null ? [[0, b1], [b1, b2], [b2, n]] : [[0, n]];
+  }
+
+  function smoothPath(points) {
+    ctx.beginPath();
+    if (points.length < 2) return;
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let k = 1; k < points.length - 1; k++) {
+      const mx = (points[k][0] + points[k + 1][0]) / 2, my = (points[k][1] + points[k + 1][1]) / 2;
+      ctx.quadraticCurveTo(points[k][0], points[k][1], mx, my);
+    }
+    ctx.lineTo(points[points.length - 1][0], points[points.length - 1][1]);
+  }
+
+  function centerRun(from, to) {
+    const n = track.n, out = [];
+    let lx = null, ly = null;
+    for (let i = from; i <= to; i++) {
+      const p = track.pts[i % n];
+      if (!p) continue;
+      const [x, y] = scr(p);
+      if (lx !== null && Math.hypot(x - lx, y - ly) < 1.2 && i !== to) continue;
+      out.push([x, y]); lx = x; ly = y;
+    }
+    return out;
   }
 
   function drawTrack(pulse) {
     const n = track.n;
+    const segs = segments();
     ctx.lineJoin = "round"; ctx.lineCap = "round";
-    // alap (sotet szegely)
-    const path = (from, to) => {
-      ctx.beginPath();
-      let run = [];
-      const flush = () => {           // sima gorbe a pontokon at (felezopontos masodfoku ivek)
-        if (run.length > 2) {
-          ctx.moveTo(run[0][0], run[0][1]);
-          for (let k = 1; k < run.length - 1; k++) {
-            const mx = (run[k][0] + run[k + 1][0]) / 2, my = (run[k][1] + run[k + 1][1]) / 2;
-            ctx.quadraticCurveTo(run[k][0], run[k][1], mx, my);
-          }
-          ctx.lineTo(run[run.length - 1][0], run[run.length - 1][1]);
-        } else if (run.length === 2) { ctx.moveTo(...run[0]); ctx.lineTo(...run[1]); }
-        run = [];
-      };
-      let lx = null, ly = null;
-      for (let i = from; i <= to; i++) {
-        const p = track.pts[i % n];
-        if (!p) { flush(); lx = null; continue; }
-        const [x, y] = scr(p);
-        if (lx !== null && Math.hypot(x - lx, y - ly) < 1.2 && i !== to) continue;   // fol. pontok ritkitasa
-        run.push([x, y]); lx = x; ly = y;
+    const wide = track.edges && track.full && geo.s * 9 >= 7;     // eleg nagy-e a sav, hogy szelesen rajzoljuk
+    if (wide) {
+      // aszfaltsav a tanult szelekkel
+      segs.forEach(([a, b], si) => {
+        const left = [], right = [];
+        for (let i = a; i <= b; i++) {
+          const k = i % n, [l, r] = track.edges[k];
+          left.push(scr(edgePt(k, l))); right.push(scr(edgePt(k, r)));
+        }
+        const yellow = flags.fcy || (segs.length === 3 && flags.sy[si]);
+        ctx.beginPath();
+        left.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = yellow ? `rgba(255,216,77,${0.35 + 0.25 * pulse})` : (segs.length === 3 ? ASPHALT[si] : ASPHALT[0]);
+        ctx.fill();
+        ctx.strokeStyle = yellow ? "#ffd84d" : "rgba(235,240,250,.85)";
+        ctx.lineWidth = view.mode === "follow" ? 2 : 1.2;
+        smoothPath(left); ctx.stroke();
+        smoothPath(right); ctx.stroke();
+      });
+      if (view.mode === "follow") {                 // a referencia-iv (a sajat korbol tanult vonal) halvanyan
+        ctx.setLineDash([6, 8]);
+        smoothPath(centerRun(0, n)); ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.setLineDash([]);
       }
-      flush();
-    };
-    path(0, n);
-    ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 15; ctx.stroke();
-    // szektoronkent szinezve
-    const b1 = track.s1 != null ? Math.round(track.s1 / track.bin) : null;
-    const b2 = track.s2 != null ? Math.round(track.s2 / track.bin) : null;
-    const segs = b1 != null && b2 != null ? [[0, b1], [b1, b2], [b2, n]] : [[0, n]];
-    segs.forEach(([a, b], i) => {
-      const yellow = flags.fcy || (segs.length === 3 && flags.sy[i]);
-      path(a, b);
-      if (yellow) {
-        ctx.strokeStyle = `rgba(255,216,77,${0.35 * pulse})`; ctx.lineWidth = 22; ctx.stroke();
-        ctx.strokeStyle = "#ffd84d"; ctx.lineWidth = 8;
-      } else {
-        ctx.strokeStyle = segs.length === 3 ? SEC_BASE[i] : SEC_BASE[0]; ctx.lineWidth = 7;
-      }
-      ctx.stroke();
-    });
-    // szektorhatarok + celvonal
+    } else {
+      smoothPath(centerRun(0, n));
+      ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 15; ctx.stroke();
+      segs.forEach(([a, b], i) => {
+        const yellow = flags.fcy || (segs.length === 3 && flags.sy[i]);
+        smoothPath(centerRun(a, b));
+        if (yellow) {
+          ctx.strokeStyle = `rgba(255,216,77,${0.35 * pulse})`; ctx.lineWidth = 22; ctx.stroke();
+          ctx.strokeStyle = "#ffd84d"; ctx.lineWidth = 8;
+        } else {
+          ctx.strokeStyle = segs.length === 3 ? SEC_BASE[i] : SEC_BASE[0]; ctx.lineWidth = 7;
+        }
+        ctx.stroke();
+      });
+    }
+    // celvonal + szektorhatarok + feliratok
     const tick = (bin, color, w) => {
-      const p = track.pts[bin % n], q = track.pts[(bin + 2) % n];
-      if (!p || !q) return;
-      const [x, y] = scr(p), [x2, y2] = scr(q);
-      let dx = x2 - x, dy = y2 - y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-      ctx.beginPath(); ctx.moveTo(x - dy * 13, y + dx * 13); ctx.lineTo(x + dy * 13, y - dx * 13);
+      bin = ((bin % n) + n) % n;
+      if (!track.pts[bin] || !track.pts[(bin + 2) % n]) return;
+      const half = wide ? null : 13;
+      let a, b;
+      if (wide) { const [l, r] = track.edges[bin]; a = scr(edgePt(bin, l)); b = scr(edgePt(bin, r)); }
+      else {
+        const [x, y] = scr(track.pts[bin]), [x2, y2] = scr(track.pts[(bin + 2) % n]);
+        let dx = x2 - x, dy = y2 - y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+        a = [x - dy * half, y + dx * half]; b = [x + dy * half, y - dx * half];
+      }
+      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
       ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = "butt"; ctx.stroke(); ctx.lineCap = "round";
-      return [x, y, dx, dy];
     };
-    const fin = tick(0, "#ffffff", 4);
-    if (fin) { tick(0, "rgba(0,0,0,.8)", 1.5); }
+    tick(0, "#ffffff", 4); tick(0, "rgba(0,0,0,.8)", 1.5);
     if (segs.length === 3) {
-      tick(b1, "rgba(255,255,255,.8)", 2.5);
-      tick(b2, "rgba(255,255,255,.8)", 2.5);
-      // S1/S2/S3 feliratok a szakaszok kozepen, kifele tolva
+      tick(segs[1][0], "rgba(255,255,255,.85)", 2.5);
+      tick(segs[2][0], "rgba(255,255,255,.85)", 2.5);
       ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       segs.forEach(([a, b], i) => {
         const mid = Math.round((a + b) / 2) % n;
-        const p = track.pts[mid], q = track.pts[(mid + 2) % n];
-        if (!p || !q) return;
-        const [x, y] = scr(p), [x2, y2] = scr(q);
-        let dx = x2 - x, dy = y2 - y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-        const lx = x - dy * 26, ly = y + dx * 26;
+        if (!track.pts[mid] || !track.pts[(mid + 2) % n]) return;
+        const out = wide ? track.edges[mid][0] + 12 / geo.s : 0;
+        const [x, y] = scr(wide ? edgePt(mid, out) : track.pts[mid]);
+        let lx = x, ly = y;
+        if (!wide) {
+          const [x2, y2] = scr(track.pts[(mid + 2) % n]);
+          let dx = x2 - x, dy = y2 - y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+          lx = x - dy * 26; ly = y + dx * 26;
+        }
+        if (lx < -20 || ly < -20 || lx > W + 20 || ly > H + 20) return;
         const yellow = flags.fcy || flags.sy[i];
         ctx.fillStyle = yellow ? "#ffd84d" : "rgba(10,12,18,.8)";
         ctx.beginPath(); ctx.roundRect(lx - 14, ly - 9, 28, 18, 6); ctx.fill();
@@ -214,37 +306,66 @@
 
   function wrapDiff(a, b, L) { let d = a - b; if (L > 0) { d = ((d % L) + L * 1.5) % L - L / 2; } return d; }
 
-  function drawCars(now) {
+  // autok kijelzett helye: kor menti simitott mozgas + simitott oldaleltolas
+  function updateCars(now) {
     const L = track ? track.L : 0;
     const list = [];
     cars.forEach((c) => {
-      if (view.only === "cls" && !(c.fl & 4)) return;
-      let p;
-      if (track && !(c.fl & 2) && track.coverage > 0.6) {
-        // kor menti simitott mozgas: a sebesseggel elorebecsul, a korrekciot elosztja
+      if (view.only === "cls" && !(c.fl & 4) && !(c.fl & 1)) return;
+      let p = null;
+      if (track && track.full && !(c.fl & 2)) {
         const target = c.ld + c.spd * Math.min(0.6, (now - c.t) / 1000);
         if (c.dispLd == null || Math.abs(wrapDiff(target, c.dispLd, L)) > 150) c.dispLd = target;
         else c.dispLd += wrapDiff(target, c.dispLd, L) * 0.3;
-        p = posAt(c.dispLd);
+        c.off = c.off == null ? c.offT : c.off + (c.offT - c.off) * 0.15;
+        const base = posAt(c.dispLd), b = binAt(c.dispLd);
+        if (base) p = [base[0] + track.nx[b] * c.off, base[1] + track.nz[b] * c.off];
       }
       if (!p) {
         c.dispX = c.dispX == null ? c.x : c.dispX + (c.x - c.dispX) * 0.25;
         c.dispZ = c.dispZ == null ? c.z : c.dispZ + (c.z - c.dispZ) * 0.25;
         p = [c.dispX, c.dispZ];
       }
-      list.push([c, scr(p)]);
+      c.disp = p;
+      list.push(c);
     });
-    // sorrend: hatul a tobbi, felul en
-    list.sort((a, b) => (a[0].fl & 1) - (b[0].fl & 1) || b[0].place - a[0].place);
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    for (const [c, [x, y]] of list) {
-      const me = c.fl & 1, pit = c.fl & 2;
-      const r = me ? 12 : 9.5;
-      ctx.globalAlpha = pit ? 0.35 : 1;
-      if (me) {
-        ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,77,79,.35)"; ctx.fill();
+    if (now - lastTrail > 100) {           // nyomvonal: 10 pont / mp, 5 mp-ig
+      lastTrail = now;
+      for (const c of list) {
+        (c.trail = c.trail || []).push([c.disp[0], c.disp[1], now]);
+        while (c.trail.length && now - c.trail[0][2] > TRAIL_MS) c.trail.shift();
       }
+    }
+    return list;
+  }
+
+  function drawTrails(list, now) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const c of list) {
+      if (!c.trail || c.trail.length < 3 || (c.fl & 2)) continue;
+      const pts = c.trail.map((t) => scr(t));
+      const col = c.fl & 1 ? "255,77,79" : hexRgb(CLS_COLOR[c.cls] || "#888888");
+      for (let i = 1; i < pts.length; i++) {
+        const a = 1 - (now - c.trail[i][2]) / TRAIL_MS;
+        ctx.strokeStyle = `rgba(${col},${(a * 0.85).toFixed(2)})`;
+        ctx.lineWidth = (c.fl & 1 ? 3.5 : 2.5) * (0.4 + 0.6 * a);
+        ctx.beginPath(); ctx.moveTo(...pts[i - 1]); ctx.lineTo(...pts[i]); ctx.stroke();
+      }
+    }
+  }
+  function hexRgb(h) { const v = parseInt(h.slice(1), 16); return `${v >> 16},${(v >> 8) & 255},${v & 255}`; }
+
+  function drawCars(list) {
+    list.sort((a, b) => (a.fl & 1) - (b.fl & 1) || b.place - a.place);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const follow = view.mode === "follow";
+    for (const c of list) {
+      const [x, y] = scr(c.disp);
+      if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
+      const me = c.fl & 1, pit = c.fl & 2;
+      const r = me ? 12 : (follow ? 10.5 : 9.5);
+      ctx.globalAlpha = pit ? 0.35 : 1;
+      if (me) { ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,77,79,.35)"; ctx.fill(); }
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = me ? "#ff4d4f" : (CLS_COLOR[c.cls] || "#777");
       ctx.fill();
@@ -269,7 +390,6 @@
       $("b", d).textContent = flags.fcy ? "FCY" : y ? "SÁRGA" : "zöld";
     });
     $("#m-raw").textContent = flags.raw.length ? "nyers jelzés: " + flags.raw.join(" · ") : "";
-    // jelmagyarazat: osztalyonkent darabszam
     const counts = {};
     for (const c of m.cars || []) counts[c[6]] = (counts[c[6]] || 0) + 1;
     const key = JSON.stringify(counts);
@@ -290,7 +410,12 @@
       $("#m-label").addEventListener("change", (e) => { view.label = e.target.value; saveView(); });
       $("#m-only").addEventListener("change", (e) => { view.only = e.target.value; saveView(); });
       $("#m-rot").addEventListener("click", () => { view.rot = (view.rot + 1) % 4; saveView(); });
-      $("#m-flip").addEventListener("click", () => { view.flip = !view.flip; syncControls(); saveView(); });
+      $("#m-flip").addEventListener("click", () => { view.flip = !view.flip; saveView(); });
+      $("#m-mode").addEventListener("click", () => { view.mode = view.mode === "follow" ? "full" : "follow"; saveView(); });
+      $("#m-head").addEventListener("click", () => { view.headUp = !view.headUp; saveView(); });
+      $("#m-zin").addEventListener("click", () => { view.zoom = Math.min(12, view.zoom * 1.35); saveView(); });
+      $("#m-zout").addEventListener("click", () => { view.zoom = Math.max(0.8, view.zoom / 1.35); saveView(); });
+      syncControls();
       const rb = $("#m-relearn");
       if (App.VIEW || App.DEMO) rb.remove();
       else {
@@ -317,10 +442,12 @@
         seen.add(id);
         const c = cars.get(id) || {};
         Object.assign(c, { ld, spd, x, z, place, cls, num, fl, t: now });
+        c.offT = lateral(c);
         cars.set(id, c);
       }
       for (const id of cars.keys()) if (!seen.has(id)) cars.delete(id);
-      if (!track) geo = null;      // palya nelkul az autok kiterjedese a keret
+      App.mapCars = cars;                  // a 3D nezet a sajat autot innen veszi
+      if (!track) geo = null;
       updateSide(m);
     },
     onLive(on) { if (!on) cars.clear(); },

@@ -18,6 +18,7 @@
   <nav class="tabs" id="tabs">
     <button data-tab="race" class="on">Verseny</button>
     <button data-tab="map">Térkép</button>
+    <button data-tab="v3d">3D</button>
     <button data-tab="strat">Stratégia</button>
     <button data-tab="tyres">Gumi &amp; pálya</button>
     <button data-tab="g">G-erő</button>
@@ -98,9 +99,40 @@
           <span class="lbl" id="m-learn">Pálya feltérképezése…</span>
           <label><span class="lbl">FELIRAT</span><select id="m-label"><option value="num">Rajtszám</option><option value="pos">Helyezés</option></select></label>
           <label><span class="lbl">MUTAT</span><select id="m-only"><option value="all">Mindenki</option><option value="cls">Csak az osztályom</option></select></label>
+          <span class="lbl" id="m-width">Aszfaltsáv: tanulás alatt</span>
+          <button class="mbtn" id="m-mode">▣ Teljes pálya</button>
+          <div class="mbtns" id="m-zoomrow"><button class="mbtn" id="m-zout">− Távolabb</button><button class="mbtn" id="m-zin">+ Közelebb</button>
+            <button class="mbtn" id="m-head" style="grid-column: span 2">⬆ Menetirány felfelé</button></div>
           <div class="mbtns"><button class="mbtn" id="m-rot">⟳ Forgatás</button><button class="mbtn" id="m-flip">⇋ Tükrözés</button></div>
-          <span class="lbl hint">A forgatás/tükrözés pályánként megmarad.</span>
+          <span class="lbl hint">Követő nézetben az autók 5 mp-es nyomot húznak – így látszik, ki milyen ívet megy. A beállítások pályánként megmaradnak.</span>
           <button class="mbtn" id="m-relearn">↺ Pálya újratanulása</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 3D -->
+  <section class="page" data-page="v3d">
+    <div class="map-grid">
+      <div class="glass card map-card"><canvas id="v3d"></canvas>
+        <div class="v3-legend"><span id="v3-vmin">0</span><i></i><span id="v3-vmax">300 km/h</span></div></div>
+      <div class="side-col">
+        <div class="glass card">
+          <span class="lbl">SEBESSÉG-FAL</span>
+          <div class="v3-stats">
+            <div><span class="lbl">MOST</span><b id="v3-now">–</b></div>
+            <div><span class="lbl">LEGJOBB KÖR</span><b id="v3-best">–</b></div>
+            <div><span class="lbl">VS LEGJOBB ITT</span><b id="v3-delta">–</b></div>
+          </div>
+          <span class="lbl hint" id="v3-info">A fal a mostani köröd alatt épül. A lila vonal a legjobb (fehér: az előző) köröd sebessége ugyanott.</span>
+        </div>
+        <div class="glass card mopts">
+          <label><span class="lbl">FAL SZÍNE</span><select id="v3-color"><option value="speed">Sebesség</option><option value="delta">Gyorsabb / lassabb</option></select></label>
+          <label><span class="lbl">ÖSSZEHASONLÍTÁS</span><select id="v3-ref"><option value="best">Legjobb kör</option><option value="last">Előző kör</option><option value="none">Nincs</option></select></label>
+          <label><span class="lbl">MAGASSÁG</span><select id="v3-ex"><option value="1">Valós</option><option value="3">3× nagyítva</option><option value="6">6× nagyítva</option></select></label>
+          <label><span class="lbl">FAL MAGASSÁG</span><select id="v3-wh"><option value="0.5">Alacsony</option><option value="1">Közepes</option><option value="1.8">Magas</option></select></label>
+          <div class="mbtns"><button class="mbtn" id="v3-auto">⟲ Auto-forgatás</button><button class="mbtn" id="v3-reset">⌖ Alapnézet</button></div>
+          <span class="lbl hint">Húzással forgatod, csippentéssel / görgővel nagyítasz.</span>
         </div>
       </div>
     </div>
@@ -256,6 +288,7 @@
 <script src="tyres.js"></script>
 <script src="gforce.js"></script>
 <script src="map.js"></script>
+<script src="view3d.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
 <script>App.start();</script>

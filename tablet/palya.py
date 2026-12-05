@@ -1,4 +1,4 @@
-"""Palyaterkep tanulasa (v2).
+"""Palyaterkep tanulasa (v4: + magassag, palyaszelesseg, sebessegprofil).
 
 Az LMU shared memory nem tartalmazza a palya rajzat (a jatek palyacsomagjai
 titkositottak), csak az autok vilagkoordinatajat (mPos). Ket forrasbol rajzolunk:
@@ -22,7 +22,11 @@ from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP_DIR = os.path.join(HERE, "palyak")
-VER = 3                   # v3: box utca kiszurese (a v2 mezonyos terkepeket ujratanulja)
+VER = 4                   # v4: + magassag (elev) es palyaszelek (edges); a v3 mentes is betoltheto
+LOAD_VERS = (3, 4)
+WIDTH_SAMPLES = 60        # szakaszonkent ennyi oldaliranyu eltetes (palyaszelesseg)
+ELEV_SAMPLES = 15
+CAR_HALF = 1.1            # az auto fel-szelessege: a kozeppontok burkolojahoz adjuk
 BIN = 4.0                 # meter / szakasz
 OTHER_SAMPLES = 15        # szakaszonkent ennyi mezony-minta (median)
 SLOW_RATIO = 0.65         # a szakasz tipikus (gyors) tempojanak ennyi szazaleka alatt: box utca / megpordult
@@ -103,14 +107,31 @@ class TrackMap:
         self.done = False
         self._dirty = 0
         self._cache = None
+        # magassag, palyaszelesseg, sebessegprofil
+        self.elev_y = [deque(maxlen=ELEV_SAMPLES) for _ in range(n)]
+        self.offs = [deque(maxlen=WIDTH_SAMPLES) for _ in range(n)]
+        self.loaded_elev = self.loaded_edges = None
+        self._geo = None
+        self._extra_cache = None
+        self._extra_new = 0
+        self._extra_ticks = 0
+        self.proj_b = None
+        self.own_last_b = None
+        self.spd_cur = [None] * n
+        self.spd_last = self.spd_best = None
+        self.last_time = self.best_time = None
+        self.lap_invalid = False
+        self.spd_ver = 0
         self.version += 1
         if not self.persist or force:
             return
         try:
             with open(self._path(), encoding="utf-8") as f:
                 d = json.load(f)
-            if d.get("ver") != VER or d.get("n") != n:
-                return                  # regi (v1) vagy mas hosszu mentes: ujratanul
+            if d.get("ver") not in LOAD_VERS or d.get("n") != n:
+                return                  # regi (v1/v2) vagy mas hosszu mentes: ujratanul
+            self.loaded_elev = d.get("elev")
+            self.loaded_edges = d.get("edges")
             if d.get("source") == "own":
                 k = max(1, int(d.get("own_laps", 1)))
                 for i, p in enumerate(d["pts"]):
@@ -135,8 +156,8 @@ class TrackMap:
         if not self.key:
             return
         self._sectors(vehs)
-        if self.own_laps or self.loaded_pts:
-            return                          # mar van jobb forras
+        learn_geo = not (self.own_laps or self.loaded_pts)     # mar van jobb forras: csak magassag/szelesseg
+        geo = self._geometry()
         changed = False
         for v in vehs:
             # boxban / box utcan (a tavoli autoknal az mInPits nem mindig pontos, ezert a pitState is)
@@ -151,6 +172,15 @@ class TrackMap:
             ref = sorted(sp)[int(len(sp) * 0.8)]          # a szakasz tipikus gyors tempoja
             if v["spd"] < SLOW_RATIO * ref:
                 continue                    # box utca (limiter) vagy megpordult auto
+            # magassag es oldalirany (palyaszelesseg) minden ervenyes (nem box, nem lassu) mintabol
+            self.elev_y[b].append(v.get("y", 0.0))
+            if geo:
+                pb, off, dist = self._project(v["x"], v["z"], b)
+                if dist < 16:
+                    self.offs[pb].append(off)
+            self._extra_new += 1
+            if not learn_geo:
+                continue
             if dq and any(s[2] < SLOW_RATIO * ref for s in dq):
                 # a korabban elfogadott lassu (box utcai) mintak kidobasa, hogy ne ragadjon ra
                 kept = [s for s in dq if s[2] >= SLOW_RATIO * ref]
@@ -161,8 +191,10 @@ class TrackMap:
                     continue                # kicsuszas / rossz minta
             dq.append((v["x"], v["z"], v["spd"]))
             changed = True
+        self._extra_tick()
         if changed:
             self._cache = None
+            self._geo = None
             if not self.done and self.coverage() >= DONE_COVERAGE and self.s1 and self.s2:
                 self.done = True
                 self.save()
@@ -200,6 +232,12 @@ class TrackMap:
             return
         lap = t["lap"]
         if lap != self.lap_no:
+            if self.lap_no is not None and lap == self.lap_no + 1:
+                self._finish_speed_lap(t["et"] - getattr(self, "lap_t0", t["et"]), first=self.lap_first)
+            self.spd_cur = [None] * self.n
+            self.lap_invalid = False
+            self.lap_first = self.lap_no is None
+            self.spd_ver += 1
             if self.lap_no is not None and lap == self.lap_no + 1 and not self.lap_dirty:
                 self._add_own_lap(self.lap_buf)
             first = self.lap_no is None    # menet kozben kapcsolodtunk: ezt a kort nem lattuk az elejetol
@@ -211,6 +249,9 @@ class TrackMap:
         off = sum(1 for w in t["wheels"] if w.get("surface") in OFF_SURFACES)
         # az ervenytelenseg-jelzo a kor elejen meg a elozo korrol maradhat: 2 mp turelem
         invalid = t["lapInvalid"] and t["et"] - getattr(self, "lap_t0", t["et"]) > 2.0
+        if invalid:
+            self.lap_invalid = True
+        self._player_extras(t, off, in_pits)
         if off >= 2 or invalid or in_pits or t["spd"] < 20:
             self.lap_dirty = True
         if self.lap_dirty:
@@ -249,12 +290,151 @@ class TrackMap:
                 self.own_sx[b] += sx[b] / cnt[b]
                 self.own_sz[b] += sz[b] / cnt[b]
                 self.own_n[b] += 1
+        # az eddigi oldaleltolasokat megtartjuk: a mezonybol tanult kozepvonal csak ~0.5 m-rel ter el,
+        # a sav-szelesseghez (7-14 m) kepest ez elhanyagolhato, igy nem kell ujra kivarni a forgalmat
         self.own_laps = min(OWN_MAX_LAPS, self.own_laps + 1)
         self.loaded_pts = None
+        self._geo = None
+        self._extra_cache = None
         self.done = True
         self._cache = None
         self.save()
         self.version += 1
+
+    # ---------------------------------------------------------------- geometria, vetites
+    def _geometry(self):
+        """A kozepvonal pontjai + egyseg-normalisok (csak ha mar hasznalhato a terkep)."""
+        if self._geo is not None:
+            return self._geo or None
+        pts = self.points() if (self.own_laps or self.loaded_pts or self.coverage() > 0.9) else None
+        if not pts or any(p is None for p in pts):
+            self._geo = False
+            return None
+        n = len(pts)
+        nx, nz = [0.0] * n, [0.0] * n
+        for i in range(n):
+            a, b = pts[(i - 2) % n], pts[(i + 2) % n]
+            tx, tz = b[0] - a[0], b[1] - a[1]
+            ln = math.hypot(tx, tz) or 1.0
+            nx[i], nz[i] = -tz / ln, tx / ln           # bal oldali normalis (a haladasi iranyhoz kepest)
+        self._geo = (pts, nx, nz)
+        return self._geo
+
+    def _project(self, x, z, hint, span=12):
+        """A pont legkozelebbi kozepvonal-szakasza a hint kornyeken: (bin, oldaleltolas m, tavolsag m)."""
+        pts, nx, nz = self._geo
+        n = len(pts)
+        best, bb = 1e18, hint
+        for d in range(-span, span + 1):
+            i = (hint + d) % n
+            dd = (x - pts[i][0]) ** 2 + (z - pts[i][1]) ** 2
+            if dd < best:
+                best, bb = dd, i
+        off = (x - pts[bb][0]) * nx[bb] + (z - pts[bb][1]) * nz[bb]
+        return bb, off, math.sqrt(best)
+
+    def _player_extras(self, t, off_wheels, in_pits):
+        geo = self._geometry()
+        if not geo:
+            return
+        x, y, z = t["pos"]
+        if self.proj_b is None:
+            hint = min(range(self.n), key=lambda i: (x - geo[0][i][0]) ** 2 + (z - geo[0][i][1]) ** 2)
+        else:
+            hint = self.proj_b
+        b, off, dist = self._project(x, z, hint, span=8 if self.proj_b is not None else 3)
+        if dist > 40:                    # elveszett a nyom (pl. visszaallitas): teljes kereses legkozelebb
+            self.proj_b = None
+            return
+        self.proj_b = b
+        if in_pits:
+            return
+        if self.spd_cur[b] is None or b != getattr(self, "_spd_last_b", None):
+            self.spd_cur[b] = round(t["spd"])
+            self.spd_ver += 1
+        self._spd_last_b = b
+        if b != self.own_last_b and off_wheels < 2 and t["spd"] > 20:   # szakaszonkent egy minta
+            self.own_last_b = b
+            self.elev_y[b].append(y)
+            if dist < 16:
+                self.offs[b].append(off)
+            self._extra_new += 1
+
+    def _finish_speed_lap(self, lap_time, first):
+        done = sum(1 for v in self.spd_cur if v is not None)
+        if first or done < self.n * 0.85 or lap_time <= 0:
+            return
+        prof = self._fill(self.spd_cur)
+        self.spd_last, self.last_time = prof, lap_time
+        if not self.lap_invalid and (self.best_time is None or lap_time < self.best_time):
+            self.spd_best, self.best_time = prof, lap_time
+
+    @staticmethod
+    def _fill(arr):
+        """Hezagok linearis kitoltese egy korkoros tombben (None -> interpolalt)."""
+        n = len(arr)
+        idx = [i for i, v in enumerate(arr) if v is not None]
+        if not idx:
+            return arr
+        out = list(arr)
+        for k, a in enumerate(idx):
+            b = idx[(k + 1) % len(idx)]
+            gap = (b - a) % n or n
+            for j in range(1, gap):
+                out[(a + j) % n] = round(arr[a] + (arr[b] - arr[a]) * j / gap, 1)
+        return out
+
+    def _extra_tick(self):
+        """Az uj magassag/szelesseg mintak ~10 mp-enkent frissitik a kepet (es percenkent a mentest)."""
+        self._extra_ticks += 1
+        if self._extra_ticks % 40 == 0 and self._extra_new:
+            self._extra_new = 0
+            self._extra_cache = None
+            self.version += 1
+            if self._extra_ticks % 240 == 0 and self.done:
+                self.save()
+
+    def _smooth1(self, vals, sigma=3.0):
+        n = len(vals)
+        r = int(sigma * 3)
+        w = [math.exp(-(d * d) / (2 * sigma * sigma)) for d in range(-r, r + 1)]
+        ws = sum(w)
+        return [sum(w[d + r] * vals[(i + d) % n] for d in range(-r, r + 1)) / ws for i in range(n)]
+
+    def extras(self):
+        """(magassag[], szelek[[bal, jobb]]) vagy None-ok."""
+        if self._extra_cache is not None:
+            return self._extra_cache
+        n = self.n
+        ys = [statistics.median(d) if d else None for d in self.elev_y]
+        if sum(1 for v in ys if v is not None) < n * 0.5 and self.loaded_elev:
+            ys = list(self.loaded_elev)
+        elev = None
+        if sum(1 for v in ys if v is not None) >= n * 0.5:
+            elev = [round(v, 2) for v in self._smooth1(self._fill(ys), 2.0)]
+        L, R = [None] * n, [None] * n
+        for b in range(n):
+            d = [o for k in range(-2, 3) for o in self.offs[(b + k) % n]]     # +-8 m-es ablak
+            if len(d) >= 10:
+                srt = sorted(d)
+                hi, lo = srt[int(len(srt) * 0.95)], srt[int(len(srt) * 0.05)]
+                L[b] = min(14.0, max(2.5, hi + CAR_HALF))
+                R[b] = max(-14.0, min(-2.5, lo - CAR_HALF))
+                if L[b] - R[b] < 7.0:                   # legalabb 7 m szeles
+                    pad = (7.0 - (L[b] - R[b])) / 2
+                    L[b] += pad; R[b] -= pad
+            elif self.loaded_edges and self.loaded_edges[b]:
+                L[b], R[b] = self.loaded_edges[b]
+        edges = None
+        if sum(1 for v in L if v is not None) >= n * 0.4:
+            Ls, Rs = self._smooth1(self._fill(L), 3.0), self._smooth1(self._fill(R), 3.0)
+            edges = [[round(a, 1), round(b, 1)] for a, b in zip(Ls, Rs)]
+        self._extra_cache = (elev, edges)
+        return self._extra_cache
+
+    def speed_message(self):
+        return {"t": "speed", "cur": self.spd_cur if self.key else [], "last": self.spd_last, "best": self.spd_best,
+                "lastTime": self.last_time, "bestTime": self.best_time}
 
     # ---------------------------------------------------------------- kimenet
     def coverage(self):
@@ -298,7 +478,8 @@ class TrackMap:
             with open(self._path(), "w", encoding="utf-8") as f:
                 json.dump({"ver": VER, "track": self.key[0], "length": self.length, "n": self.n, "bin": BIN,
                            "source": "own" if self.own_laps else "field", "own_laps": self.own_laps,
-                           "s1": s1, "s2": s2, "pts": self.points()}, f, separators=(",", ":"))
+                           "s1": s1, "s2": s2, "pts": self.points(), "elev": self.extras()[0],
+                           "edges": self.extras()[1]}, f, separators=(",", ":"))
         except OSError:
             pass
 
@@ -307,4 +488,5 @@ class TrackMap:
         return {"t": "track", "track": self.key[0] if self.key else None, "length": getattr(self, "length", 0),
                 "bin": BIN, "pts": self.points() if self.key else [], "s1": s1, "s2": s2,
                 "coverage": round(self.coverage(), 3), "done": self.done,
-                "source": self.source() if self.key else "learning", "ownLaps": getattr(self, "own_laps", 0)}
+                "source": self.source() if self.key else "learning", "ownLaps": getattr(self, "own_laps", 0),
+                "elev": self.extras()[0] if self.key else None, "edges": self.extras()[1] if self.key else None}

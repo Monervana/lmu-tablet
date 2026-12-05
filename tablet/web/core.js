@@ -52,7 +52,13 @@ const App = {
     this.modules.forEach((m) => m.init && m.init());
     this.connect();
     Ebren.init();
-    const loop = (now) => { this.modules.forEach((m) => m.frame && m.frame(now)); requestAnimationFrame(loop); };
+    const loop = (now) => {
+      requestAnimationFrame(loop);              // egy modul hibaja ne allitsa le a tobbi rajzolasat
+      for (const m of this.modules) {
+        if (!m.frame) continue;
+        try { m.frame(now); } catch (e) { if (!m._err) { m._err = 1; console.error(e); } }
+      }
+    };
     requestAnimationFrame(loop);
   },
 
@@ -141,6 +147,7 @@ const App = {
     }
     if (m.t === "laps") { this.modules.forEach((x) => x.onLaps && x.onLaps(m)); return; }
     if (m.t === "track") { this.modules.forEach((x) => x.onTrack && x.onTrack(m)); return; }
+    if (m.t === "speed") { this.speed = m; this.modules.forEach((x) => x.onSpeed && x.onSpeed(m)); return; }
   },
   setStatus(text, cls) {
     const p = $("#status");

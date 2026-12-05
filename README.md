@@ -12,11 +12,16 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 ## LMU Tablet
 - Indítás után a PC-n megnyílik egy kis ablak a címmel; ezt kell megnyitni a tablet
   Chrome-jában: `http://<PC IP>:8397/`. Játék nélküli próba: `...:8397/?demo`.
-- Fülek: Verseny, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések
+- Fülek: Verseny, Térkép, 3D, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések
   (sárga, safety car, kék zászló, gyorsabb osztály mögötted, box kérve) minden fülön látszanak.
 - Térkép fül: a pályát a mezőny mozgásából rajzolja fel (első alkalommal kb. egy kör),
   és pályánként elmenti (`tablet\palyak\`); a sárga szektor villogva kiemelődik.
   Ha a térkép el van forgatva/tükrözve a játékhoz képest: Forgatás / Tükrözés gomb.
+  Az aszfaltsáv szélességét a forgalomból tanulja (1-2 kör). „Követő nézet”: a saját autó
+  középen, nagyítva, menetiránnyal felfelé; az autók 5 mp-es nyomot húznak, így látszik az íválasztás.
+- 3D fül: a pálya térben (valós magassággal, nagyítható), felette a sebesség-fal: a mostani
+  köröd élőben épül, a lila vonal a legjobb (vagy az előző) köröd sebessége. Színezés sebesség
+  vagy „gyorsabb / lassabb” szerint. Húzás = forgatás, csippentés/görgő = nagyítás.
 - Gombok: `tablet\gombok.ini` (vJoy-sorszámok; a PC-s ablakban „Szerkesztés” / „Újratöltés”).
 - Körnapló: `naplo\*.csv` (magyar Excelben közvetlenül nyílik).
 - Képernyő ébren tartása akkuról: a tableten `chrome://flags` →
