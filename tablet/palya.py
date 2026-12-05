@@ -16,6 +16,8 @@ mentodik (palyak\\*.json, "ver": 2); a regi (v1) mentest figyelmen kivul hagyja.
 """
 import json
 import math
+
+import elemzes
 import os
 import statistics
 from collections import deque
@@ -121,7 +123,9 @@ class TrackMap:
         self.spd_last = self.spd_best = None
         self.last_time = self.best_time = None
         self.lap_invalid = False
+        self.lap_pit = False
         self.spd_ver = 0
+        self.anal = elemzes.LapAnalyzer(n, BIN)
         self.version += 1
         if not self.persist or force:
             return
@@ -132,6 +136,8 @@ class TrackMap:
                 return                  # regi (v1/v2) vagy mas hosszu mentes: ujratanul
             self.loaded_elev = d.get("elev")
             self.loaded_edges = d.get("edges")
+            if d.get("corners"):
+                self.anal = elemzes.LapAnalyzer(n, BIN, d["corners"])
             if d.get("source") == "own":
                 k = max(1, int(d.get("own_laps", 1)))
                 for i, p in enumerate(d["pts"]):
@@ -233,9 +239,21 @@ class TrackMap:
         lap = t["lap"]
         if lap != self.lap_no:
             if self.lap_no is not None and lap == self.lap_no + 1:
-                self._finish_speed_lap(t["et"] - getattr(self, "lap_t0", t["et"]), first=self.lap_first)
+                lt = t["et"] - getattr(self, "lap_t0", t["et"])
+                self._finish_speed_lap(lt, first=self.lap_first)
+                if self.lap_first:
+                    self.anal.start_lap()
+                else:
+                    self.anal.finish_lap(lt, valid=not self.lap_invalid and not self.lap_pit)
+                    if self.anal.new_corners:
+                        self.anal.new_corners = False
+                        if self.done:
+                            self.save()
+            else:
+                self.anal.start_lap()
             self.spd_cur = [None] * self.n
             self.lap_invalid = False
+            self.lap_pit = bool(in_pits)
             self.lap_first = self.lap_no is None
             self.spd_ver += 1
             if self.lap_no is not None and lap == self.lap_no + 1 and not self.lap_dirty:
@@ -251,6 +269,8 @@ class TrackMap:
         invalid = t["lapInvalid"] and t["et"] - getattr(self, "lap_t0", t["et"]) > 2.0
         if invalid:
             self.lap_invalid = True
+        if in_pits:
+            self.lap_pit = True
         self._player_extras(t, off, in_pits)
         if off >= 2 or invalid or in_pits or t["spd"] < 20:
             self.lap_dirty = True
@@ -353,6 +373,12 @@ class TrackMap:
             self.spd_cur[b] = round(t["spd"])
             self.spd_ver += 1
         self._spd_last_b = b
+        # folytonos kor menti tavolsag (a szakasz pontjatol az erinto iranyaban), hogy a szakaszhatar
+        # athaladasi idejet a ket 90 Hz-es minta kozott interpolalni lehessen
+        pts, nx, nz = self._geo
+        along = (x - pts[b][0]) * nz[b] - (z - pts[b][1]) * nx[b]
+        s_cont = b * BIN + max(-BIN, min(BIN, along))
+        self.anal.sample(s_cont, t["et"] - getattr(self, "lap_t0", t["et"]), t["spd"], t.get("thr", 0.0), t.get("brk", 0.0))
         if b != self.own_last_b and off_wheels < 2 and t["spd"] > 20:   # szakaszonkent egy minta
             self.own_last_b = b
             self.elev_y[b].append(y)
@@ -432,6 +458,11 @@ class TrackMap:
         self._extra_cache = (elev, edges)
         return self._extra_cache
 
+    def corners_message(self):
+        if not self.key:
+            return {"t": "corners", "corners": [], "ref": None}
+        return self.anal.report()
+
     def speed_message(self):
         return {"t": "speed", "cur": self.spd_cur if self.key else [], "last": self.spd_last, "best": self.spd_best,
                 "lastTime": self.last_time, "bestTime": self.best_time}
@@ -479,7 +510,8 @@ class TrackMap:
                 json.dump({"ver": VER, "track": self.key[0], "length": self.length, "n": self.n, "bin": BIN,
                            "source": "own" if self.own_laps else "field", "own_laps": self.own_laps,
                            "s1": s1, "s2": s2, "pts": self.points(), "elev": self.extras()[0],
-                           "edges": self.extras()[1]}, f, separators=(",", ":"))
+                           "edges": self.extras()[1], "corners": self.anal.apexes or None},
+                          f, separators=(",", ":"))
         except OSError:
             pass
 

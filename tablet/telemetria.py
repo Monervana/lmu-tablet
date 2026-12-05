@@ -9,6 +9,7 @@ telemetriat es a webszervert adja; a gombokat a gombok.py kezeli.
 
 Tableten:  http://<a gep IP-cime>:8397/      Proba jatek nelkul:  ...:8397/?demo
 """
+import bisect
 import csv
 import ctypes
 import json
@@ -16,6 +17,7 @@ import math
 import re
 import os
 import queue
+import random
 import socket
 import struct
 import threading
@@ -210,10 +212,59 @@ class FakeReader:
             (0.53, 0.60, -1.3, 0.5), (0.60, 0.68, -1.5, -0.3), (0.68, 0.78, 0, -0.6), (0.78, 0.81, 0, 1.7),
             (0.81, 0.90, 1.6, 0.1), (0.90, 1.00, 0, -0.6)]
 
+    # a sajat auto kanyarjai: (hely a korben, csucsponti sebesseg km/h) - ebbol fekezes/gyorsitas profil
+    CORNERS = [(0.115, 92), (0.205, 168), (0.305, 84), (0.42, 132), (0.535, 108), (0.65, 152), (0.815, 88),
+               (0.93, 178)]
+    VMAX, DEC, ACC = 222 / 3.6, 12.0, 2.7
+
     def __init__(self, speed=1.0):
         self.speed = speed
         self.t0 = time.time() - 170 / speed   # mar par kor lement
         self.race_len = 1800.0
+        self._laps = {}                       # korszam -> (v[], mod[], t[], koridő)
+        self._starts = [0.0]                  # a sajat korok kezdo ideje
+
+    def _lap_profile(self, k):
+        """A sajat auto k. kore: korrol korre kicsit mas fekpont, csucsponti sebesseg, gazadas."""
+        if k in self._laps:
+            return self._laps[k]
+        rnd = random.Random(k * 7919 + 13)
+        L = self.TRACK
+        n = int(L / 2)
+        ds = L / n
+        cs = [((u * L + rnd.gauss(0, 2.5)) % L, (v + rnd.gauss(0, 3.5)) / 3.6,
+               self.DEC * (1 + rnd.gauss(0, 0.06)), max(0.0, rnd.gauss(8, 6))) for u, v in self.CORNERS]
+        v, mode = [], []
+        for i in range(n):
+            s = i * ds
+            best, m = self.VMAX, 3                      # 0 fek, 1 gurulas, 2 gyorsitas, 3 teljes gaz
+            for sc, vc, dec, dly in cs:
+                vb = math.sqrt(vc * vc + 2 * dec * ((sc - s) % L))
+                if vb < best:
+                    best, m = vb, 0
+                da = (s - sc) % L
+                va = vc if da < dly else math.sqrt(vc * vc + 2 * self.ACC * (da - dly))
+                if va < best:
+                    best, m = va, (1 if da < dly else 2)
+            v.append(best)
+            mode.append(m)
+        t = [0.0]
+        for i in range(n):
+            t.append(t[-1] + ds / v[i])
+        self._laps[k] = (v, mode, t, t[-1])
+        if len(self._laps) > 40:
+            self._laps.pop(min(self._laps))
+        return self._laps[k]
+
+    def _me(self, et):
+        """(korszam, kor-hanyad, koridő, sebesseg m/s, uzemmod) a sajat autora."""
+        while self._starts[-1] + self._lap_profile(len(self._starts) - 1)[3] <= et:
+            self._starts.append(self._starts[-1] + self._lap_profile(len(self._starts) - 1)[3])
+        k = bisect.bisect_right(self._starts, et) - 1
+        v, mode, t, lt = self._lap_profile(k)
+        tin = et - self._starts[k]
+        i = min(len(v) - 1, max(0, bisect.bisect_right(t, tin) - 1))
+        return k, i / len(v), lt, v[i], mode[i]
 
     def _et(self):
         return (time.time() - self.t0) * self.speed
@@ -234,8 +285,26 @@ class FakeReader:
         a = 2 * math.pi * u
         return 18 * math.sin(a + 0.5) + 6 * math.sin(3 * a)
 
-    def _place(self, u, off):
-        """Pont a palyagorben `off` m oldaleltolassal (bal = +) es magassaggal."""
+    _arc = None
+
+    @classmethod
+    def _u(cls, frac):
+        """Kor-hanyad (ivhossz szerint, mint a jatek lapDist-je) -> a gorbe parametere."""
+        if cls._arc is None:
+            N = 4000
+            pts = [cls._shape(i / N) for i in range(N + 1)]
+            cum = [0.0]
+            for i in range(N):
+                cum.append(cum[-1] + math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]))
+            cls._arc = [c / cum[-1] for c in cum]
+        frac %= 1.0
+        i = max(0, min(len(cls._arc) - 2, bisect.bisect_right(cls._arc, frac) - 1))
+        a, b = cls._arc[i], cls._arc[i + 1]
+        return (i + (frac - a) / ((b - a) or 1)) / (len(cls._arc) - 1)
+
+    def _place(self, frac, off):
+        """Pont a palyan (ivhossz szerinti kor-hanyad) `off` m oldaleltolassal (bal = +) es magassaggal."""
+        u = self._u(frac)
         ax, az = self._shape(u)
         bx, bz = self._shape(u + 0.0005)
         tx, tz = bx - ax, bz - az
@@ -252,6 +321,9 @@ class FakeReader:
 
     def _car(self, i, et):
         name, cls, lt, off = self.FIELD[i]
+        if i == 0:
+            laps, frac, lt_now, _, _ = self._me(max(0.0, et))
+            return name, cls, lt_now, laps, frac
         # kis korido-ingadozas korrol korre
         prog = (et + off) / lt
         laps = int(prog)
@@ -265,11 +337,14 @@ class FakeReader:
         lat, lon = self._prof(frac)
         lat += (math.sin(et * 23) * 0.04)
         lon += (math.cos(et * 19) * 0.04)
-        spd = 150 + 95 * math.sin(frac * math.pi * 6) ** 2 - 60 * max(0, lon)
+        _, _, _, v_ms, mode = self._me(et)
+        spd = v_ms * 3.6
+        lon = {0: self.DEC / G, 1: 0.1, 2: -self.ACC / G, 3: -0.05}[mode] + math.cos(et * 19) * 0.04
+        thr = {0: 0.0, 1: 0.3, 2: 1.0, 3: 1.0}[mode]
         fuel = 100 - 2.92 * (et / lt) - 0.0
         ve = 1.0 - 0.0381 * (et / lt)
         wear = [0.0062 * (et / lt) * k for k in (1.0, 0.95, 1.12, 1.0)]
-        brake = max(0.0, lon / 1.9) if lon > 0.3 else 0.0
+        brake = 0.9 if mode == 0 else 0.0
         px, py, pz = self._place(frac, 3.0 * math.sin(2 * math.pi * frac * 5))   # sajat versenyiv
         # minden 3. korben a 0.45-0.47 szakaszon a sajat auto kicsuszik (fu): az a kor nem szamit
         off = laps % 3 == 2 and 0.45 < frac < 0.47
@@ -285,7 +360,7 @@ class FakeReader:
         return {
             "lap": laps + 1, "et": et, "lapStart": et - frac * lt, "gear": max(2, min(6, round(spd / 42))),
             "rpm": 5200 + 2300 * abs(math.sin(et * 1.3)), "water": 88.0, "oil": 102.0,
-            "thr": 1.0 if lon < -0.1 else (0.0 if lon > 0.3 else 0.4), "brk": brake, "steer": lat / 2,
+            "thr": thr, "brk": brake, "steer": lat / 2,
             "fuel": fuel, "maxrpm": 7800.0, "overheat": False, "fuelCap": 100.0, "rbb": 0.455,
             "delta": 0.35 * math.sin(frac * math.pi * 2 + laps) - 0.05,
             "lapInvalid": False, "absOn": brake > 0.85, "tcOn": -0.75 < lon < -0.6, "limiter": False,
@@ -327,8 +402,9 @@ class FakeReader:
             # box utca a celegyenes mellett: minden 5. auto minden 2. korben azon jon, limiterrel,
             # es (mint a valodi tavoli autoknal) az mInPits/pitState sem jelzi
             if i % 5 == 3 and laps % 2 == 0 and (frac > 0.97 or frac < 0.03):
-                ax, az = self._shape(frac)
-                bx, bz = self._shape(frac + 0.001)
+                uu = self._u(frac)
+                ax, az = self._shape(uu)
+                bx, bz = self._shape(uu + 0.001)
                 nx, nz = -(bz - az), bx - ax
                 nl = math.hypot(nx, nz) or 1
                 vehs[-1]["x"], vehs[-1]["z"] = ax + nx / nl * 22, az + nz / nl * 22
@@ -633,6 +709,7 @@ class Telemetry:
         self.track = palya.TrackMap(persist=not demo)
         self.track_sent = -1
         self.speed_sent = (-1, 0.0)
+        self.corners_sent = (-1, 0.0)
         self.flag_raw = None
         # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
         self.latest = {}
@@ -713,6 +790,10 @@ class Telemetry:
                         if self.track.key and self.track.spd_ver != sv and now - st >= 0.5:
                             self.speed_sent = (self.track.spd_ver, now)
                             self.broadcast(self.track.speed_message())
+                        cv, ct = self.corners_sent
+                        if self.track.key and self.track.anal.ver != cv and now - ct >= 1.0:
+                            self.corners_sent = (self.track.anal.ver, now)
+                            self.broadcast(self.track.corners_message())
                     except Exception as e:
                         self.broadcast({"t": "err", "msg": "terkep: " + str(e)})
                     self.log_flags(sc)
@@ -953,6 +1034,7 @@ class Telemetry:
                 if src.track.key:
                     q.put(dumps(src.track.message()))
                     q.put(dumps(src.track.speed_message()))
+                    q.put(dumps(src.track.corners_message()))
                 with src.lock:
                     src.clients.append(q)
                 try:

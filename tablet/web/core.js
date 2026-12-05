@@ -147,6 +147,7 @@ const App = {
     }
     if (m.t === "laps") { this.modules.forEach((x) => x.onLaps && x.onLaps(m)); return; }
     if (m.t === "track") { this.modules.forEach((x) => x.onTrack && x.onTrack(m)); return; }
+    if (m.t === "corners") { this.corners = m; this.modules.forEach((x) => x.onCorners && x.onCorners(m)); return; }
     if (m.t === "speed") { this.speed = m; this.modules.forEach((x) => x.onSpeed && x.onSpeed(m)); return; }
   },
   setStatus(text, cls) {

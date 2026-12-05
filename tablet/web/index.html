@@ -19,6 +19,7 @@
     <button data-tab="race" class="on">Verseny</button>
     <button data-tab="map">Térkép</button>
     <button data-tab="v3d">3D</button>
+    <button data-tab="an">Elemzés</button>
     <button data-tab="strat">Stratégia</button>
     <button data-tab="tyres">Gumi &amp; pálya</button>
     <button data-tab="g">G-erő</button>
@@ -134,6 +135,25 @@
           <div class="mbtns"><button class="mbtn" id="v3-auto">⟲ Auto-forgatás</button><button class="mbtn" id="v3-reset">⌖ Alapnézet</button></div>
           <span class="lbl hint">Húzással forgatod, csippentéssel / görgővel nagyítasz.</span>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ ELEMZES -->
+  <section class="page" data-page="an">
+    <div class="an-grid">
+      <div class="glass card an-mapcard">
+        <div class="seg" id="an-mode"><button class="on" data-m="last">Előző kör</button><button data-m="cur">Mostani kör (élő)</button></div>
+        <canvas id="an-map"></canvas>
+        <div class="an-legend"><span>gyorsabb</span><i></i><span>lassabb</span></div>
+      </div>
+      <div class="glass card an-tablecard">
+        <div class="an-sum" id="an-sum"></div>
+        <div class="an-note" id="an-note"></div>
+        <div class="an-row an-head"><div>Kanyar</div><div>Idő</div><div>Fékpont<small> (m a csúcs előtt)</small></div>
+          <div>Csúcs<small> km/h</small></div><div>Teljes gáz<small> (m a csúcs után)</small></div><div>Mi történt</div></div>
+        <div id="an-rows" class="an-rows"></div>
+        <span class="lbl hint">Mindent a legjobb (érvényes) körödhöz mérünk; alatta az eltérés (zöld: jobb, piros: rosszabb). Egy kanyar = a fékezés előtti egyenestől a kijárat utáni leggyorsabb pontig, így az idők összeadva a teljes köridő-különbséget adják. Koppints egy sorra: a térképen kiemelődik.</span>
       </div>
     </div>
   </section>
@@ -289,6 +309,7 @@
 <script src="gforce.js"></script>
 <script src="map.js"></script>
 <script src="view3d.js"></script>
+<script src="elemzes.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
 <script>App.start();</script>
