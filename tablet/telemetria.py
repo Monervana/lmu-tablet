@@ -307,6 +307,15 @@ class FakeReader:
                 "driver": name, "vehicle": f"{cls} #{10 + i * 7}", "cls": cls, "spd": self.TRACK / lt,
                 "x": self._shape(frac)[0] + (35 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0),
                 "z": self._shape(frac)[1] + (25 if (i % 4 == 1 and 0.60 < frac < 0.62) else 0)})
+            # box utca a celegyenes mellett: minden 5. auto minden 2. korben azon jon, limiterrel,
+            # es (mint a valodi tavoli autoknal) az mInPits/pitState sem jelzi
+            if i % 5 == 3 and laps % 2 == 0 and (frac > 0.97 or frac < 0.03):
+                ax, az = self._shape(frac)
+                bx, bz = self._shape(frac + 0.001)
+                nx, nz = -(bz - az), bx - ax
+                nl = math.hypot(nx, nz) or 1
+                vehs[-1]["x"], vehs[-1]["z"] = ax + nx / nl * 22, az + nz / nl * 22
+                vehs[-1]["spd"] = 22.0
         for place, i in enumerate(sorted(range(len(vehs)), key=lambda k: -progs[k]), 1):
             vehs[i]["place"] = place
         return {"session": 10, "curET": et, "endET": self.race_len, "maxLaps": 2147483647,

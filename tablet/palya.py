@@ -22,9 +22,10 @@ from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP_DIR = os.path.join(HERE, "palyak")
-VER = 2
+VER = 3                   # v3: box utca kiszurese (a v2 mezonyos terkepeket ujratanulja)
 BIN = 4.0                 # meter / szakasz
 OTHER_SAMPLES = 15        # szakaszonkent ennyi mezony-minta (median)
+SLOW_RATIO = 0.65         # a szakasz tipikus (gyors) tempojanak ennyi szazaleka alatt: box utca / megpordult
 OUTLIER_M = 10.0          # ennyinel messzebb a kialakult vonaltol = kicsuszas
 DONE_COVERAGE = 0.97
 OWN_MAX_LAPS = 3
@@ -91,8 +92,8 @@ class TrackMap:
         self.key = key
         self.length = length
         self.n = n = int(length / BIN) + 1
-        self.other = [deque(maxlen=OTHER_SAMPLES) for _ in range(n)]
-        self.other_spd = [deque(maxlen=OTHER_SAMPLES) for _ in range(n)]
+        self.other = [deque(maxlen=OTHER_SAMPLES) for _ in range(n)]       # (x, z, sebesseg)
+        self.speeds = [deque(maxlen=OTHER_SAMPLES) for _ in range(n)]      # minden athalado sebessege
         self.own_sx, self.own_sz, self.own_n = [0.0] * n, [0.0] * n, [0] * n
         self.own_laps = 0
         self.loaded_pts = None          # mezonybol tanult, mentett terkep (amig nincs sajat kor)
@@ -138,21 +139,27 @@ class TrackMap:
             return                          # mar van jobb forras
         changed = False
         for v in vehs:
-            if v["inPits"] or v["control"] < 0 or v["finish"] >= 2 or v["spd"] < 8:
+            # boxban / box utcan (a tavoli autoknal az mInPits nem mindig pontos, ezert a pitState is)
+            if v["inPits"] or v.get("pitState", 0) >= 2 or v["control"] < 0 or v["finish"] >= 2 or v["spd"] < 8:
                 continue
             ld = v["lapDist"]
             if not (0 <= ld <= self.length + BIN):
                 continue
             b = int(ld / BIN) % self.n
-            dq, sq = self.other[b], self.other_spd[b]
+            dq, sp = self.other[b], self.speeds[b]
+            sp.append(v["spd"])
+            ref = sorted(sp)[int(len(sp) * 0.8)]          # a szakasz tipikus gyors tempoja
+            if v["spd"] < SLOW_RATIO * ref:
+                continue                    # box utca (limiter) vagy megpordult auto
+            if dq and any(s[2] < SLOW_RATIO * ref for s in dq):
+                # a korabban elfogadott lassu (box utcai) mintak kidobasa, hogy ne ragadjon ra
+                kept = [s for s in dq if s[2] >= SLOW_RATIO * ref]
+                dq.clear(); dq.extend(kept)
             if len(dq) >= 5:
                 mx, mz = _median_xy(dq)
                 if math.hypot(v["x"] - mx, v["z"] - mz) > OUTLIER_M:
                     continue                # kicsuszas / rossz minta
-                if v["spd"] < 0.6 * statistics.median(sq):
-                    continue                # megpordult / lassu auto
-            dq.append((v["x"], v["z"]))
-            sq.append(v["spd"])
+            dq.append((v["x"], v["z"], v["spd"]))
             changed = True
         if changed:
             self._cache = None
@@ -195,13 +202,16 @@ class TrackMap:
         if lap != self.lap_no:
             if self.lap_no is not None and lap == self.lap_no + 1 and not self.lap_dirty:
                 self._add_own_lap(self.lap_buf)
+            first = self.lap_no is None    # menet kozben kapcsolodtunk: ezt a kort nem lattuk az elejetol
             self.lap_no = lap
             self.lap_buf = []
-            # a kor csak akkor szamit, ha az elejetol latjuk (nem box/kor kozbeni csatlakozas)
-            self.lap_dirty = bool(in_pits) or (t["et"] - t["lapStart"]) > 3.0
+            self.lap_t0 = t["et"]
+            self.lap_dirty = first or bool(in_pits)
             return
         off = sum(1 for w in t["wheels"] if w.get("surface") in OFF_SURFACES)
-        if off >= 2 or t["lapInvalid"] or in_pits or t["spd"] < 20:
+        # az ervenytelenseg-jelzo a kor elejen meg a elozo korrol maradhat: 2 mp turelem
+        invalid = t["lapInvalid"] and t["et"] - getattr(self, "lap_t0", t["et"]) > 2.0
+        if off >= 2 or invalid or in_pits or t["spd"] < 20:
             self.lap_dirty = True
         if self.lap_dirty:
             return
