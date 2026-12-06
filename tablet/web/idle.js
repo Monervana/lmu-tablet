@@ -86,6 +86,10 @@
       acts.append(btn(T("Utolsó állás megtekintése"), () => { dismissed = key(); render(); }));
     }
     if (acts.childNodes.length) card.append(acts);
+    // csak valtozaskor cserelunk: az allapot-uzenet 0,5 mp-enkent jon, az ujraepites a porgo jelet is ujrainditana
+    const sig = card.outerHTML;
+    if (sig === box._sig && box.firstChild) return;
+    box._sig = sig;
     box.replaceChildren(card);
   }
 
