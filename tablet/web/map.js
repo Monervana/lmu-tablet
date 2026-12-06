@@ -140,17 +140,30 @@
     return { s, ox: (W - (x1 - x0) * s) / 2 - x0 * s, oy: (H - (y1 - y0) * s) / 2 - y0 * s, ang: 0 };
   }
 
+  let headAng = null, headT = 0;
   // koveto nezet: a sajat auto kozepen, opcionalisan a haladasi irany felfele
   function makeFollowGeo(me) {
     if (!me || !me.disp) return makeFullGeo();
     const s = view.zoom;
     const [u, v] = rotPt(me.disp[0], me.disp[1]);
     let ang = 0;
-    if (view.headUp && track && track.full) {
-      const b = binAt(me.dispLd), p = track.pts[b], q = track.pts[(b + 3) % track.n];
-      const [pu, pv] = rotPt(p[0], p[1]), [qu, qv] = rotPt(q[0], q[1]);
-      ang = -Math.PI / 2 - Math.atan2(qv - pv, qu - pu);       // a haladasi irany legyen felfele
-    }
+    if (view.headUp && track && track.full && me.dispLd != null) {
+      // irany egy ~28 m-es folytonos szakaszbol (nem 4 m-es lepcsokbol), idoben simitva
+      const p = posAt(me.dispLd - 10), q = posAt(me.dispLd + 18);
+      if (p && q) {
+        const [pu, pv] = rotPt(p[0], p[1]), [qu, qv] = rotPt(q[0], q[1]);
+        const want = -Math.PI / 2 - Math.atan2(qv - pv, qu - pu);   // a haladasi irany legyen felfele
+        const now = performance.now(), dt = headT ? Math.min(0.1, (now - headT) / 1000) : 1;
+        headT = now;
+        if (headAng == null) headAng = want;
+        else {
+          let d = want - headAng;
+          d = Math.atan2(Math.sin(d), Math.cos(d));                   // legrovidebb forgas
+          headAng += d * (1 - Math.exp(-dt / 0.3));
+        }
+        ang = headAng;
+      }
+    } else headAng = null;
     return { s, ox: W / 2 - u * s, oy: H * 0.62 - v * s, ang, cx: W / 2, cy: H * 0.62 };
   }
 
@@ -307,17 +320,31 @@
   function wrapDiff(a, b, L) { let d = a - b; if (L > 0) { d = ((d % L) + L * 1.5) % L - L / 2; } return d; }
 
   // autok kijelzett helye: kor menti simitott mozgas + simitott oldaleltolas
+  // Ido-alapu mozgatas (kepkocka-szamtol fuggetlen): a kijelzett hely a sebesseggel elore halad, es
+  // ~0,25 mp-es idoallandoval igazodik a mert helyhez - igy az uj adat erkezesekor nincs ugras.
+  // A sajat auto helye a gyors telemetriabol jon (10-30 Hz, meterre pontos kor menti tavolsag).
+  let lastUpd = 0, own = null;
   function updateCars(now) {
     const L = track ? track.L : 0;
+    const dt = lastUpd ? Math.min(0.1, (now - lastUpd) / 1000) : 0;
+    lastUpd = now;
+    const k = 1 - Math.exp(-dt / 0.25);
     const list = [];
     cars.forEach((c) => {
       if (view.only === "cls" && !(c.fl & 4) && !(c.fl & 1)) return;
       let p = null;
       if (track && track.full && !(c.fl & 2)) {
-        const target = c.ld + c.spd * Math.min(0.6, (now - c.t) / 1000);
+        const fresh = (c.fl & 1) && own && now - own.t < 1000;
+        const ld0 = fresh ? own.s : c.ld, v = fresh ? own.v : c.spd, t0 = fresh ? own.t : c.t;
+        const target = ld0 + v * Math.min(0.6, (now - t0) / 1000);
         if (c.dispLd == null || Math.abs(wrapDiff(target, c.dispLd, L)) > 150) c.dispLd = target;
-        else c.dispLd += wrapDiff(target, c.dispLd, L) * 0.3;
-        c.off = c.off == null ? c.offT : c.off + (c.offT - c.off) * 0.15;
+        else {
+          c.dispLd += v * dt;
+          c.dispLd += wrapDiff(target, c.dispLd, L) * k;
+        }
+        if (L > 0) c.dispLd = ((c.dispLd % L) + L) % L;
+        const offT = fresh && own.off != null ? own.off : c.offT;
+        c.off = c.off == null ? offT : c.off + (offT - c.off) * k;
         const base = posAt(c.dispLd), b = binAt(c.dispLd);
         if (base) p = [base[0] + track.nx[b] * c.off, base[1] + track.nz[b] * c.off];
       }
@@ -450,7 +477,13 @@
       if (!track) geo = null;
       updateSide(m);
     },
-    onLive(on) { if (!on) cars.clear(); },
+    onLive(on) { if (!on) { cars.clear(); own = null; } },
+    onFast(m) {
+      // pontos kor menti tavolsag; regi felvetelben a 4 m-es szakasz pontja (az is 10 Hz, jobb a 2 Hz-esnel)
+      const sv = m.s != null ? m.s : m.bin != null && track ? m.bin * track.bin : null;
+      own = sv != null ? { s: sv, v: (m.spd || 0) / 3.6, off: m.off, t: performance.now() } : null;
+    },
+    onRec(m) { if (m.name) { own = null; cars.forEach((c) => { c.dispLd = null; }); } },
     frame(now) { if (visible) draw(now); },
   });
 })();

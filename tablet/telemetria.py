@@ -935,6 +935,8 @@ class Telemetry:
                     "lapT": round(t["et"] - t["lapStart"], 2), "tcOn": t["tcOn"], "absOn": t["absOn"],
                     "car": t["car"], "track": t["track"],
                     "bin": self.track.proj_b if self.track.key else None,     # sajat szakasz a 3D nezethez
+                    "s": round(self.track.own_s, 1) if self.track.key and getattr(self.track, "own_s", None) is not None else None,
+                    "off": round(self.track.own_off, 2) if self.track.key and getattr(self.track, "own_off", None) is not None else None,
                 })
             if sc and me and now - last_slow >= 1 / SLOW_HZ:
                 last_slow = now

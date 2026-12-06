@@ -118,6 +118,7 @@ class TrackMap:
         self._extra_new = 0
         self._extra_ticks = 0
         self.proj_b = None
+        self.own_s = self.own_off = None
         self.own_last_b = None
         self.spd_cur = [None] * n
         self.spd_last = self.spd_best = None
@@ -365,10 +366,11 @@ class TrackMap:
             hint = self.proj_b
         b, off, dist = self._project(x, z, hint, span=8 if self.proj_b is not None else 3)
         if dist > 40:                    # elveszett a nyom (pl. visszaallitas): teljes kereses legkozelebb
-            self.proj_b = None
+            self.proj_b = self.own_s = None
             return
         self.proj_b = b
         if in_pits:
+            self.own_s = None
             return
         if self.spd_cur[b] is None or b != getattr(self, "_spd_last_b", None):
             self.spd_cur[b] = round(t["spd"])
@@ -379,6 +381,7 @@ class TrackMap:
         pts, nx, nz = self._geo
         along = (x - pts[b][0]) * nz[b] - (z - pts[b][1]) * nx[b]
         s_cont = b * BIN + max(-BIN, min(BIN, along))
+        self.own_s, self.own_off = s_cont % (self.n * BIN), (off if dist < 16 else None)   # a terkep koveto nezetehez
         acc = t.get("acc") or (0.0, 0.0, 0.0)
         ext = {"steer": t.get("steer"), "gear": t.get("gear"), "glat": acc[0] / 9.81, "glon": acc[2] / 9.81,
                "abs": t.get("absOn"), "tc": t.get("tcOn"), "off": off if dist < 16 else None,
