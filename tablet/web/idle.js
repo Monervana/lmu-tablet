@@ -66,7 +66,7 @@
       if (!App.VIEW) acts.append(btn(T("Elemzés"), go("an")), btn(T("Görbék"), go("tr")));
     } else {
       const noGame = s === "off";
-      card.append(el("div", "idle-icon spin", "◌"),
+      card.append(el("div", "idle-spin"),
         el("h2", "", App.VIEW ? T("A pilóta még nincs pályán") : noGame ? T("Várakozás az LMU-ra…") : T("Az LMU fut – várakozás a sessionre…")));
       if (!App.VIEW) {
         card.append(el("div", "idle-hint", noGame

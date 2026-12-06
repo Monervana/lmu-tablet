@@ -9,6 +9,40 @@
   let model = null;                 // a palyabol eloallitott, lepteto altal ritkitott geometria
   let modelFor = null;
   let speed = { cur: [], last: null, best: null, lastTime: null, bestTime: null };
+  // A szerver a "speed" uzenetet csak 0,5 mp-enkent (felvetelben 5 mp-enkent) kuldi, a pont viszont
+  // 10-30 Hz-en mozog: a mostani kor falat a sajat auto adataibol (tel: bin + sebesseg) azonnal epitjuk.
+  let curBin = null, curSpd = null, wrapped = false;
+  function growCur(bin, spd) {
+    const cur = speed.cur;
+    if (!cur || !cur.length || bin < 0 || bin >= cur.length) return;
+    const n = cur.length, v = Math.round(spd);
+    if (curBin != null) {
+      const d = bin - curBin;
+      if (d < -n / 2) {                                   // uj kor: elolrol
+        speed.cur = new Array(n).fill(null);
+        wrapped = true;
+      } else if (d < -3) {                                // visszaugras (tekeres a felvetelben)
+        for (let i = bin + 1; i <= curBin; i++) cur[i] = null;
+      } else if (d > 1 && d <= 12) {                      // kimaradt bin-ek: atmenet a ket minta kozott
+        for (let i = 1; i < d; i++) cur[curBin + i] = Math.round(curSpd + (v - curSpd) * i / d);
+      }
+    }
+    speed.cur[bin] = v;
+    curBin = bin; curSpd = v;
+  }
+  function mergeSpeed(m) {
+    const old = speed.cur, n = old ? old.length : 0;
+    if (curBin != null && old && m.cur && m.cur.length === n && n) {
+      let sMax = -1;
+      for (let i = n - 1; i >= 0; i--) if (m.cur[i] != null) { sMax = i; break; }
+      if (wrapped && sMax > curBin + n / 2) m.cur = old;  // mi mar uj korben vagyunk, a szerver meg az elozot kuldte
+      else {                                              // a szerver adata + amit azota mi epitettunk
+        wrapped = false;
+        for (let i = 0; i <= curBin; i++) if (m.cur[i] == null && old[i] != null) m.cur[i] = old[i];
+      }
+    }
+    speed = m;
+  }
   let lastT = 0, lastDraw = 0;
   let tel = { spd: null, bin: null, t: 0 };   // sajat sebesseg (km/h) es szakasz a gyors telemetriabol
 
@@ -293,9 +327,13 @@
     },
     onShow(tab) { visible = tab === "v3d"; if (visible) { resize(); dirty = true; } },
     onTrack() { dirty = true; },
-    onSpeed(m) { speed = m; dirty = true; },
+    onSpeed(m) { mergeSpeed(m); dirty = true; },
+    onRec(m) { if (m.name) { curBin = null; wrapped = false; } },              // uj lejatszas / tekeres: a szerver adata az irany
     onSlow() { dirty = true; },
-    onFast(m) { if (m.spd != null) { tel = { spd: m.spd, bin: m.bin, t: performance.now() }; dirty = true; } },
+    onFast(m) {
+      if (m.spd != null) { tel = { spd: m.spd, bin: m.bin, t: performance.now() }; dirty = true; }
+      if (m.spd != null && m.bin != null) growCur(m.bin, m.spd);
+    },
     frame(now) {
       if (!visible) return;
       const dt = Math.min(0.1, (now - (lastT || now)) / 1000);
