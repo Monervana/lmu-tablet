@@ -20,6 +20,7 @@
     <button data-tab="map">Térkép</button>
     <button data-tab="v3d">3D</button>
     <button data-tab="an">Elemzés</button>
+    <button data-tab="tr">Görbék</button>
     <button data-tab="strat">Stratégia</button>
     <button data-tab="tyres">Gumi &amp; pálya</button>
     <button data-tab="g">G-erő</button>
@@ -155,6 +156,26 @@
           <div>Csúcs<small> km/h</small></div><div>Teljes gáz<small> (m a csúcs után)</small></div><div>Mi történt</div></div>
         <div id="an-rows" class="an-rows"></div>
         <span class="lbl hint">Mindent a legjobb (érvényes) körödhöz mérünk; alatta az eltérés (zöld: jobb, piros: rosszabb). Egy kanyar = a fékezés előtti egyenestől a kijárat utáni leggyorsabb pontig, így az idők összeadva a teljes köridő-különbséget adják. Koppints egy sorra: a térképen kiemelődik.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ GORBEK -->
+  <section class="page" data-page="tr">
+    <div class="tr-grid">
+      <div class="glass card tr-main">
+        <div class="tr-top">
+          <div class="tr-pick"><b class="tr-a">A</b><select id="tr-src-a"></select><select id="tr-lap-a"></select></div>
+          <div class="tr-pick"><b class="tr-b">B</b><select id="tr-src-b"></select><select id="tr-lap-b"></select></div>
+          <div class="tr-sum" id="tr-sum"></div>
+        </div>
+        <div class="tr-corners" id="tr-corners"></div>
+        <div class="tr-chart"><canvas id="tr-canvas"></canvas></div>
+      </div>
+      <div class="tr-side">
+        <div class="glass card tr-mapcard"><canvas id="tr-map"></canvas><div class="tr-read" id="tr-read"></div></div>
+        <div class="glass card tr-ggcard"><span class="lbl">G-G</span><canvas id="tr-gg"></canvas></div>
+        <div class="glass card tr-habits"><span class="lbl" id="tr-hab-title">VEZETÉSI SZOKÁSOK</span><div class="tr-hlist" id="tr-habits"></div></div>
       </div>
     </div>
   </section>
@@ -337,6 +358,7 @@
 <script src="map.js"></script>
 <script src="view3d.js"></script>
 <script src="elemzes.js"></script>
+<script src="gorbek.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
 <script src="felvetel.js"></script>

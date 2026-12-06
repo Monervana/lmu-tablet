@@ -232,33 +232,59 @@ class FakeReader:
         self._starts = [0.0]                  # a sajat korok kezdo ideje
 
     def _lap_profile(self, k):
-        """A sajat auto k. kore: korrol korre kicsit mas fekpont, csucsponti sebesseg, gazadas."""
+        """A sajat auto k. kore: korrol korre kicsit mas fekpont, csucsponti sebesseg, gazadas, es
+        kanyaronkent veletlenul: gurulas (se gaz, se fek), ABS a fekezes elejen, TC a kijaraton,
+        gazelvetel a kijaraton - hogy a vezetesi szokasok elemzese jatek nelkul is kiprobalhato legyen."""
         if k in self._laps:
             return self._laps[k]
         rnd = random.Random(k * 7919 + 13)
         L = self.TRACK
         n = int(L / 2)
         ds = L / n
-        cs = [((u * L + rnd.gauss(0, 2.5)) % L, (v + rnd.gauss(0, 3.5)) / 3.6,
-               self.DEC * (1 + rnd.gauss(0, 0.06)), max(0.0, rnd.gauss(8, 6))) for u, v in self.CORNERS]
-        v, mode = [], []
+        cs = []
+        for u, vk in self.CORNERS:
+            cs.append({"s": (u * L + rnd.gauss(0, 2.5)) % L, "v": (vk + rnd.gauss(0, 3.5)) / 3.6,
+                       "dec": self.DEC * (1 + rnd.gauss(0, 0.06)), "dly": max(0.0, rnd.gauss(8, 6)),
+                       "coast": rnd.random() < 0.35, "abs": rnd.random() < 0.25, "tc": rnd.random() < 0.25,
+                       "lift": rnd.random() < 0.15})
+        v, mode, brk, thr, absf, tcf = [], [], [], [], [], []
         for i in range(n):
             s = i * ds
-            best, m = self.VMAX, 3                      # 0 fek, 1 gurulas, 2 gyorsitas, 3 teljes gaz
-            for sc, vc, dec, dly in cs:
-                vb = math.sqrt(vc * vc + 2 * dec * ((sc - s) % L))
+            best, m, ci = self.VMAX, 3, None             # 0 fek, 1 gurulas, 2 gyorsitas, 3 teljes gaz
+            for j, c in enumerate(cs):
+                vb = math.sqrt(c["v"] ** 2 + 2 * c["dec"] * ((c["s"] - s) % L))
                 if vb < best:
-                    best, m = vb, 0
-                da = (s - sc) % L
-                va = vc if da < dly else math.sqrt(vc * vc + 2 * self.ACC * (da - dly))
+                    best, m, ci = vb, 0, j
+                da = (s - c["s"]) % L
+                va = c["v"] if da < c["dly"] else math.sqrt(c["v"] ** 2 + 2 * self.ACC * (da - c["dly"]))
                 if va < best:
-                    best, m = va, (1 if da < dly else 2)
+                    best, m, ci = va, (1 if da < c["dly"] else 2), j
+            c = cs[ci] if ci is not None else None
+            b = th = 0.0
+            a = tcv = False
+            if m == 0:
+                b = min(0.95, 0.2 + 0.75 * min(1.0, (best - c["v"]) / 20))     # trail braking
+                a = c["abs"] and b > 0.8
+            elif m == 1:
+                th = 0.0 if c["coast"] else 0.3
+            elif m == 2:
+                da = (s - c["s"]) % L - c["dly"]
+                th = 1.0
+                if c["lift"] and 25 < da < 45:
+                    th = 0.4
+                tcv = c["tc"] and da < 40
+            else:
+                th = 1.0
             v.append(best)
             mode.append(m)
+            brk.append(b)
+            thr.append(th)
+            absf.append(a)
+            tcf.append(tcv)
         t = [0.0]
         for i in range(n):
             t.append(t[-1] + ds / v[i])
-        self._laps[k] = (v, mode, t, t[-1])
+        self._laps[k] = (v, mode, t, t[-1], brk, thr, absf, tcf)
         if len(self._laps) > 40:
             self._laps.pop(min(self._laps))
         return self._laps[k]
@@ -268,9 +294,11 @@ class FakeReader:
         while self._starts[-1] + self._lap_profile(len(self._starts) - 1)[3] <= et:
             self._starts.append(self._starts[-1] + self._lap_profile(len(self._starts) - 1)[3])
         k = bisect.bisect_right(self._starts, et) - 1
-        v, mode, t, lt = self._lap_profile(k)
+        prof = self._lap_profile(k)
+        v, mode, t, lt = prof[:4]
         tin = et - self._starts[k]
         i = min(len(v) - 1, max(0, bisect.bisect_right(t, tin) - 1))
+        self._extra = (prof[4][i], prof[5][i], prof[6][i], prof[7][i])     # fek, gaz, ABS, TC
         return k, i / len(v), lt, v[i], mode[i]
 
     def _et(self):
@@ -346,12 +374,11 @@ class FakeReader:
         lon += (math.cos(et * 19) * 0.04)
         _, _, _, v_ms, mode = self._me(et)
         spd = v_ms * 3.6
-        lon = {0: self.DEC / G, 1: 0.1, 2: -self.ACC / G, 3: -0.05}[mode] + math.cos(et * 19) * 0.04
-        thr = {0: 0.0, 1: 0.3, 2: 1.0, 3: 1.0}[mode]
+        brake, thr, abs_on, tc_on = self._extra
+        lon = {0: brake * self.DEC / G, 1: 0.1, 2: -self.ACC / G * thr, 3: -0.05}[mode] + math.cos(et * 19) * 0.04
         fuel = 100 - 2.92 * (et / lt) - 0.0
         ve = 1.0 - 0.0381 * (et / lt)
         wear = [0.0062 * (et / lt) * k for k in (1.0, 0.95, 1.12, 1.0)]
-        brake = 0.9 if mode == 0 else 0.0
         px, py, pz = self._place(frac, 3.0 * math.sin(2 * math.pi * frac * 5))   # sajat versenyiv
         # minden 3. korben a 0.45-0.47 szakaszon a sajat auto kicsuszik (fu): az a kor nem szamit
         off = laps % 3 == 2 and 0.45 < frac < 0.47
@@ -370,7 +397,7 @@ class FakeReader:
             "thr": thr, "brk": brake, "steer": lat / 2,
             "fuel": fuel, "maxrpm": 7800.0, "overheat": False, "fuelCap": 100.0, "rbb": 0.455,
             "delta": 0.35 * math.sin(frac * math.pi * 2 + laps) - 0.05,
-            "lapInvalid": False, "absOn": brake > 0.85, "tcOn": -0.75 < lon < -0.6, "limiter": False,
+            "lapInvalid": False, "absOn": abs_on, "tcOn": tc_on, "limiter": False,
             "tc": 5, "tcMax": 11, "tcSlip": 4, "tcSlipMax": 11, "tcCut": 3, "tcCutMax": 11,
             "abs": 6, "absMax": 11, "map": 2, "mapMax": 5, "mig": 3, "migMax": 7,
             "arbF": 18, "arbFMax": 30, "arbR": 1, "arbRMax": 30, "tlSteps": 3, "regen": 0.0, "soc": 0.0,
@@ -531,7 +558,8 @@ class RaceModel:
                 "tc": t["tc"], "abs": t["abs"], "map": t["map"], "mig": t["mig"]}
 
     def lap_record(self, a, b, t):
-        rec = {"fuel_used": a["fuel"] - b["fuel"], "fuel_left": b["fuel"],
+        rec = {"meas": round(b["et"] - a["et"], 3),   # a telemetriabol mert koridő (tartalek)
+               "fuel_used": a["fuel"] - b["fuel"], "fuel_left": b["fuel"],
                "ve_used": (a["ve"] - b["ve"]) if a["ve"] is not None else None, "ve_left": b["ve"],
                "wear_used": [(wa - wb) * 100 for wa, wb in zip(a["wear"], b["wear"])],
                "wear_left": [w * 100 for w in b["wear"]],
@@ -562,7 +590,10 @@ class RaceModel:
             if rec["time"] and rec["s1"] and rec["s2"]:
                 rec["s3"] = rec["time"] - rec["s1"] - rec["s2"]
             if rec.get("time") is None:
+                # ervenytelen kornel a jatek nem ad koridőt: a sajat meresunk (ervenytelennek jelolve)
                 rec["invalid"] = True
+                if rec.get("meas") and rec["meas"] > 10:
+                    rec["time"], rec["timeMeas"] = rec["meas"], True
             self.laps.append(rec)
             self.laps_version += 1
             self.write_csv(rec, sc)
@@ -803,6 +834,8 @@ class Telemetry:
                         if self.track.key and self.track.spd_ver != sv and now - st >= 0.5:
                             self.speed_sent = (self.track.spd_ver, now)
                             self.broadcast(self.track.speed_message())
+                        while self.track.key and self.track.anal.new_traces:   # kor vege: a kor teljes gorbeje
+                            self.broadcast(self.track.anal.new_traces.pop(0))
                         cv, ct = self.corners_sent
                         if self.track.key and self.track.anal.ver != cv and now - ct >= 1.0:
                             self.corners_sent = (self.track.anal.ver, now)
@@ -997,6 +1030,8 @@ class Telemetry:
                     return self.stream()
                 if path == "/api/buttons":
                     return self.send_json(tel.buttons_cb())
+                if path in ("/api/traces", "/api/trace"):
+                    return self.traces(path)
                 if path == "/api/recs":
                     return self.send_json({"recs": felvetel.listing(tel.rec.path if tel.rec.f else None, tel.rec.t)})
                 name = "index.html" if path == "/" else path.lstrip("/")
@@ -1035,6 +1070,32 @@ class Telemetry:
                     return self.send_json({"ok": False, "error": "ismeretlen gomb"}, 400)
                 ok = tel.press_cb(btn)
                 return self.send_json({"ok": bool(ok) if ok is not None else True})
+
+            def traces(self, path):
+                """Korgorbek: lista vagy egy kor; elo sessionbol, vagy ?rec=<felvetel> eseten a felvetelbol."""
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                rec = qs.get("rec", [None])[0]
+                anal = tel.track.anal if tel.track.key else None
+                if path == "/api/traces":
+                    if rec:
+                        return self.send_json({"traces": felvetel.trace_list(rec), "corners": felvetel.corners_of(rec)})
+                    cs = tel.track.corners_message().get("corners", []) if anal else []
+                    return self.send_json({"traces": anal.trace_list() if anal else [],
+                                           "corners": [{k: x.get(k) for k in ("k", "apex", "from", "to")} for x in cs]})
+                try:
+                    tid = int(qs.get("id", ["0"])[0])
+                except ValueError:
+                    return self.send_error(400)
+                js = felvetel.trace_json(rec, tid) if rec else (anal.trace_json(tid) if anal else None)
+                if js is None:
+                    return self.send_error(404)
+                body = js.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
 
             def playback(self, qs):
                 self.send_response(200)

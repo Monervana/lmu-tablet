@@ -238,6 +238,55 @@ b { font-weight: 700; }
 .an-dt { font-weight: 800; font-size: 16px; }
 .an-why { color: #c9d2e3; font-size: 13px; line-height: 1.3; }
 
+/* ------------------------------------------------ GORBEK */
+.tr-grid { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 10px; }
+.tr-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.tr-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tr-pick { display: flex; align-items: center; gap: 6px; }
+.tr-pick select { max-width: 230px; }
+.tr-a, .tr-b { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font-size: 13px; color: #0b0d12; }
+.tr-a { background: #ff4d4f; } .tr-b { background: #7cc4ff; }
+.tr-sum { margin-left: auto; font-size: 15px; white-space: nowrap; }
+.tr-sum .gain, .tr-hlist .gain, .tr-read .gain { color: #7ff0ae; }
+.tr-sum .lose, .tr-hlist .lose, .tr-read .lose { color: #ff8a8c; }
+.tr-corners { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.tr-corners .mbtn { flex: none; }
+.tr-corners .mbtn.on { background: rgba(255,77,79,.55); border-color: rgba(255,120,120,.6); }
+.tr-chart { position: relative; flex: 1; min-height: 0; }
+#tr-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.tr-side { display: grid; grid-template-rows: minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1.2fr); gap: 10px; min-height: 0; }
+.tr-mapcard { position: relative; padding: 0; overflow: hidden; }
+#tr-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tr-read { position: absolute; left: 8px; right: 8px; bottom: 6px; font-size: 11.5px; display: grid; grid-template-columns: 1fr auto auto;
+  gap: 0 12px; background: rgba(10,12,18,.78); border-radius: 10px; padding: 5px 9px; font-variant-numeric: tabular-nums; }
+.tr-read > span { color: var(--muted); white-space: nowrap; }
+.tr-read > b { text-align: right; white-space: nowrap; }
+.tr-read .tr-rhead { grid-column: 1 / -1; font-weight: 800; color: #c9d2e3; }
+.tr-read .lbl.hint { grid-column: 1 / -1; }
+.tr-ggcard { position: relative; display: flex; flex-direction: column; min-height: 0; }
+#tr-gg { flex: 1; width: 100%; min-height: 0; }
+.tr-habits { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.tr-hlist { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tr-hrow { padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,.04); line-height: 1.35; }
+.tr-hrow.head { background: none; padding: 2px 0; }
+.tr-hrow.bad { background: rgba(255,77,79,.16); box-shadow: inset 3px 0 0 #ff4d4f; }
+.tr-hrow.warn { background: rgba(255,177,77,.12); box-shadow: inset 3px 0 0 #ffb14d; }
+.tr-hrow.good { background: rgba(54,208,122,.10); box-shadow: inset 3px 0 0 #36d07a; }
+.tr-hrow.corner { cursor: pointer; }
+.tr-hrow.corner.ok { color: var(--muted); }
+.tr-hrow.stat { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; background: none; padding: 1px 0; }
+.tr-hrow.stat span { color: var(--muted); }
+.tr-hrow small { color: var(--muted); }
+.tr-empty { color: var(--muted); font-weight: 600; }
+@media (max-width: 900px), (orientation: portrait) {
+  .tr-grid { height: auto; display: flex; flex-direction: column; }
+  .tr-main { min-height: 620px; }
+  .tr-side { grid-template-rows: none; display: flex; flex-direction: column; }
+  .tr-mapcard { min-height: 300px; } .tr-ggcard { min-height: 260px; } .tr-habits { max-height: 60vh; }
+  .tr-sum { margin-left: 0; }
+  .tr-pick { flex: 1 1 100%; } .tr-pick select { flex: 1; max-width: none; min-width: 0; }
+}
+
 /* ------------------------------------------------ 3D */
 #v3d { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 .v3-legend { position: absolute; left: 14px; bottom: 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700;
@@ -441,7 +490,7 @@ table.laps { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 900px), (orientation: portrait) {
   .topbar { flex-wrap: wrap; }
   .tabs { order: 3; width: 100%; }
-  .race-grid, .strat-grid, .tyre-grid, .g-grid, .map-grid, .an-grid { height: auto; display: flex; flex-direction: column; }
+  .race-grid, .strat-grid, .tyre-grid, .g-grid, .map-grid, .an-grid, .tr-grid { height: auto; display: flex; flex-direction: column; }
   .map-card, .an-mapcard { aspect-ratio: 1; min-height: 340px; }
   .elec-card { grid-template-columns: repeat(5, 1fr); }
   .meter-wrap { min-height: 0; aspect-ratio: 1; }

@@ -6,7 +6,9 @@ mekkora volt a sebessege, a gaz- es a fekallas. A legjobb (ervenyes) korbol feli
 es zonankent osszevetjuk az utolso / a mostani kort a legjobbal: ido, fekpont, minimum-sebesseg,
 teljes gaz pontja. A zonak ideje osszeadva a teljes koridő, igy a kulonbsegek is osszeadodnak.
 """
+import json
 import math
+import time
 
 MIN_DROP = 18.0        # km/h: ennyivel lassabb a csucspont az elotte levo 240 m maximumanal = kanyar
 APEX_WIN = 25          # bin (100 m): a minimum ennyi szakaszon belul a legkisebb
@@ -38,9 +40,14 @@ def _fill(arr):
     return out
 
 
+# a korgorbe tovabbi csatornai: szakaszonkent atlag (steer, glat, glon, off), minimum (gear), "volt-e" (abs, tc)
+AVG_CH = ("steer", "glat", "glon", "off")
+
+
 class Lap:
     """Egy kor szakaszonkenti adatai."""
-    __slots__ = ("t", "v", "thr", "brk", "time", "valid", "n")
+    __slots__ = ("t", "v", "thr", "brk", "time", "valid", "n", "gear", "abs", "tc", "sums", "cnt", "lapno", "pit",
+                 "clock")
 
     def __init__(self, n):
         self.n = n
@@ -48,8 +55,16 @@ class Lap:
         self.v = [None] * n      # km/h
         self.thr = [None] * n    # 0..1 (a szakaszon belul a legkisebb)
         self.brk = [None] * n    # 0..1 (a szakaszon belul a legnagyobb)
+        self.gear = [None] * n
+        self.abs = [0] * n
+        self.tc = [0] * n
+        self.sums = {k: [0.0] * n for k in AVG_CH}
+        self.cnt = {k: [0] * n for k in AVG_CH}
         self.time = None
         self.valid = True
+        self.lapno = None
+        self.pit = False
+        self.clock = None
 
     def filled(self):
         return sum(1 for x in self.t if x is not None) / self.n
@@ -86,6 +101,9 @@ class Lap:
 class LapAnalyzer:
     def __init__(self, n, bin_m, corners=None):
         self.n, self.bin = n, bin_m
+        self.traces = []          # [(meta, json)] - a session korgorbei (a Gorbek fulnek)
+        self.new_traces = []      # meg ki nem kuldott korgorbe-uzenetek
+        self._trace_id = 0
         self.cur = Lap(n)
         self.last = self.best = self.prev_best = None
         self.apexes = list(corners) if corners else []    # kanyar-csucspontok (bin), a mentesbol is
@@ -105,7 +123,7 @@ class LapAnalyzer:
     def invalidate(self):
         self.cur.valid = False
 
-    def sample(self, s, t_lap, kmh, thr, brk):
+    def sample(self, s, t_lap, kmh, thr, brk, ext=None):
         """s: kor menti tavolsag (m, folytonos); a szakaszhatarok athaladasi idejet interpolaljuk."""
         c, n, L = self.cur, self.n, self.n * self.bin
         s %= L
@@ -131,14 +149,29 @@ class LapAnalyzer:
         c.v[b] = round(kmh, 1)
         c.thr[b] = thr if c.thr[b] is None else min(c.thr[b], thr)
         c.brk[b] = brk if c.brk[b] is None else max(c.brk[b], brk)
+        if ext:
+            for k in AVG_CH:
+                x = ext.get(k)
+                if x is not None:
+                    c.sums[k][b] += x
+                    c.cnt[k][b] += 1
+            g = ext.get("gear")
+            if g is not None and g > 0:
+                c.gear[b] = g if c.gear[b] is None else min(c.gear[b], g)
+            if ext.get("abs"):
+                c.abs[b] = 1
+            if ext.get("tc"):
+                c.tc[b] = 1
 
-    def finish_lap(self, lap_time, valid):
+    def finish_lap(self, lap_time, valid, lapno=None, pit=False):
         """Korvaltaskor. Visszaadja, hogy a kor bekerult-e (eleg teljes volt)."""
         c = self.cur
         c.valid = c.valid and valid
         if c.filled() < COMPLETE or not lap_time or lap_time <= 0 or not c.finalize(lap_time):
             self.start_lap()
             return False
+        c.lapno, c.pit = lapno, pit
+        self._add_trace(c)
         self.last = c
         if c.valid and (self.best is None or lap_time < self.best.time):
             self.prev_best, self.best = self.best, c
@@ -146,6 +179,47 @@ class LapAnalyzer:
                 self._detect(c)
         self.start_lap()
         return True
+
+    # ------------------------------------------------------------ korgorbe
+    def _add_trace(self, lap):
+        """A kor teljes gorbeje (4 m-es szakaszok) tomoren: ido ms, km/h*10, gaz/fek %, kormany %,
+        fokozat, G*100, ABS/TC (0/1), oldaleltolas dm."""
+        n = lap.n
+
+        def avg(k, scale):
+            out = []
+            for i in range(n):
+                cn = lap.cnt[k][i]
+                out.append(round(lap.sums[k][i] / cn * scale) if cn else None)
+            filled = _fill(out)
+            return [None if x is None else round(x) for x in filled] if filled else None
+
+        self._trace_id += 1
+        gear = _fill([float(g) if g else None for g in lap.gear])
+        meta = {"id": self._trace_id, "lap": lap.lapno, "time": round(lap.time, 3), "valid": lap.valid,
+                "pit": lap.pit, "clock": time.strftime("%H:%M")}
+        tr = dict(meta, t="trace", n=n, bin=self.bin,
+                  s=[round(x * 1000) for x in lap.t],
+                  v=[None if x is None else round(x * 10) for x in lap.v],
+                  thr=[None if x is None else round(x * 100) for x in lap.thr],
+                  brk=[None if x is None else round(x * 100) for x in lap.brk],
+                  st=avg("steer", 100), la=avg("glat", 100), lo=avg("glon", 100), off=avg("off", 10),
+                  g=[None if x is None else round(x) for x in gear] if gear else None,
+                  abs=lap.abs, tc=lap.tc)
+        js = json.dumps(tr, separators=(",", ":"))
+        self.traces.append((meta, js))
+        if len(self.traces) > 400:          # nagyon hosszu session: a legregebbiek kiesnek a memoriabol
+            self.traces.pop(0)
+        self.new_traces.append(tr)
+
+    def trace_list(self):
+        return [m for m, _ in self.traces]
+
+    def trace_json(self, tid):
+        for m, js in self.traces:
+            if m["id"] == tid:
+                return js
+        return None
 
     # ------------------------------------------------------------ kanyarok
     def _detect(self, lap):

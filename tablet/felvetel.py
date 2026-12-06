@@ -13,6 +13,8 @@ import os
 import threading
 import time
 import zlib
+
+import elemzes
 from bisect import bisect_right
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,6 +131,8 @@ class Rec:
         self.head, self.laps, self.best, self.dur = {}, [], None, 0.0
         self.blocks = []          # [(t_elso, t_utolso, zlib-adat)]
         self.tracks = []          # [(t, json)]
+        self.traces = []          # [(meta, zlib(json))] - korgorbek (a Gorbek fulnek; a lejatszasba nem kellenek)
+        self.derived = False      # a regi felvetelekbol (korgorbe nelkul) a 10 Hz-es adatbol visszaepitve?
         self._bc = {}             # kicsomagolt blokkok (kis gyorsitotar)
 
     def block(self, i):
@@ -197,6 +201,14 @@ def load(name):
                 if typ == "track":
                     r.tracks.append((t, js))
                     continue
+                if typ == "trace":
+                    try:
+                        o = json.loads(js)
+                    except ValueError:
+                        continue
+                    meta = {k: o.get(k) for k in ("id", "lap", "time", "valid", "pit", "clock")}
+                    r.traces.append((meta, zlib.compress(js.encode("utf-8"), 6)))
+                    continue
                 if t_first is None:
                     t_first = t
                 r.dur = max(r.dur, t)
@@ -230,14 +242,14 @@ def listing(active_path=None, active_t=None):
         except OSError:
             continue
         if active_path and os.path.abspath(p) == os.path.abspath(active_path):
-            label, started = n, None
+            label, started, hkey = n, None, None
             try:
                 with gzip.open(p, "rt", encoding="utf-8") as f:
                     h = json.loads(f.readline().partition("\t")[2])
-                    label, started = h.get("label") or n, h.get("started")
+                    label, started, hkey = h.get("label") or n, h.get("started"), h.get("key")
             except (OSError, EOFError, ValueError):
                 pass
-            out.append({"name": n, "label": label, "started": started, "dur": round(active_t or 0, 1),
+            out.append({"name": n, "label": label, "started": started, "dur": round(active_t or 0, 1), "key": hkey,
                         "laps": None, "best": None, "size": st.st_size, "recording": True})
             continue
         key = (st.st_mtime, st.st_size)
@@ -246,6 +258,7 @@ def listing(active_path=None, active_t=None):
             if not d:
                 continue
             _info[p] = (key, {"name": n, "label": d.head.get("label") or n, "started": d.head.get("started"),
+                              "key": d.head.get("key"),
                               "dur": round(d.dur, 1), "laps": len(d.laps), "best": d.best})
         out.append(dict(_info[p][1], size=st.st_size, recording=False))
     out.sort(key=lambda x: x["name"], reverse=True)
@@ -315,3 +328,129 @@ def play(write, name, t0=0.0, speed=1.0, paused=False):
         else:
             nxt = rows[i][0] if i < len(rows) else dur
             time.sleep(max(0.005, min(0.1, (nxt - pos) / speed)))
+
+
+# ---------------------------------------------------------------- korgorbek a felvetelbol
+
+def _derive_traces(r):
+    """Regi felvetel (meg nem voltak benne korgorbek): a 10 Hz-es telemetriabol epitjuk vissza a koroket
+    (kormany es iv nelkul, ami akkor meg nem kerult rogzitesre)."""
+    r.derived = True
+    if not r.tracks:
+        return
+    try:
+        tm = json.loads(r.tracks[-1][1])
+        n, bin_m = len(tm["pts"]), tm["bin"]
+    except (ValueError, KeyError, TypeError):
+        return
+    segs, cur, prev, slows, last_laps = [], [], None, [], []
+    for j in range(len(r.blocks)):
+        for t, typ, js in r.block(j):
+            if typ == "tel":
+                try:
+                    o = json.loads(js)
+                except ValueError:
+                    continue
+                lt, b = o.get("lapT"), o.get("bin")
+                if lt is None or b is None:
+                    continue
+                if prev is not None and lt < prev - 1.0:
+                    segs.append((cur, t))
+                    cur = []
+                prev = lt
+                cur.append(o)
+            elif typ == "slow":
+                try:
+                    o = json.loads(js)
+                except ValueError:
+                    continue
+                slows.append((t, o.get("lap"), o.get("lastLap")))
+            elif typ == "laps":
+                try:
+                    last_laps = json.loads(js).get("laps", [])
+                except ValueError:
+                    pass
+    by_n = {x.get("n"): x for x in last_laps}
+    tid = 0
+    for samples, t_end in segs:
+        lap = elemzes.Lap(n)
+        for o in samples:
+            b = o["bin"] % n
+            if lap.t[b] is None:
+                lap.t[b] = o["lapT"]
+            lap.v[b] = o.get("spd")
+            thr, brk = o.get("thr", 0), o.get("brk", 0)
+            lap.thr[b] = thr if lap.thr[b] is None else min(lap.thr[b], thr)
+            lap.brk[b] = brk if lap.brk[b] is None else max(lap.brk[b], brk)
+            g = o.get("gear")
+            if g and g > 0:
+                lap.gear[b] = g if lap.gear[b] is None else min(lap.gear[b], g)
+            for k, src in (("glat", "lat"), ("glon", "lon")):
+                if o.get(src) is not None:
+                    lap.sums[k][b] += o[src]
+                    lap.cnt[k][b] += 1
+            if o.get("absOn"):
+                lap.abs[b] = 1
+            if o.get("tcOn"):
+                lap.tc[b] = 1
+        if lap.filled() < 0.6:
+            continue                              # kiallas / reszleges kor
+        after = [x for x in slows if t_end <= x[0] <= t_end + 6]
+        lt = next((x[2] for x in after if x[2] and x[2] > 0), None)
+        meas = max(o["lapT"] for o in samples) + 0.05
+        lapno = (after[0][1] - 1) if after and after[0][1] else None
+        rec = by_n.get(lapno) or {}
+        if not lt:
+            lt = rec.get("time") or meas
+        if not lap.finalize(lt):
+            continue
+        tid += 1
+        a = elemzes.LapAnalyzer(n, bin_m)
+        a._trace_id = tid - 1
+        lap.lapno, lap.pit = lapno, bool(rec.get("pit"))
+        lap.valid = None if not rec else not rec.get("invalid") and not rec.get("pit")
+        a._add_trace(lap)
+        meta, js = a.traces[0]
+        meta["clock"] = rec.get("clock")
+        meta["derived"] = True
+        o = json.loads(js)
+        o.update(clock=rec.get("clock"), derived=True)
+        r.traces.append((meta, zlib.compress(json.dumps(o, separators=(",", ":")).encode("utf-8"), 6)))
+
+
+def trace_list(name):
+    d = load(name)
+    if not d:
+        return []
+    if not d.traces and not d.derived:
+        _derive_traces(d)
+    return [m for m, _ in d.traces]
+
+
+def trace_json(name, tid):
+    d = load(name)
+    if not d:
+        return None
+    if not d.traces and not d.derived:
+        _derive_traces(d)
+    for m, z in d.traces:
+        if m["id"] == tid:
+            return zlib.decompress(z).decode("utf-8")
+    return None
+
+
+def corners_of(name):
+    """A felvetel utolso kanyar-uzenetenek kanyarjai (a Gorbek fulnek, a lejatszas helyzetetol fuggetlenul)."""
+    d = load(name)
+    if not d:
+        return []
+    for j in range(len(d.blocks) - 1, -1, -1):
+        for t, typ, js in reversed(d.block(j)):
+            if typ == "corners":
+                try:
+                    c = json.loads(js).get("corners") or []
+                except ValueError:
+                    continue
+                if c:
+                    return [{k: x.get(k) for k in ("k", "apex", "from", "to")} for x in c]
+    return []

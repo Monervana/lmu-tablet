@@ -64,6 +64,16 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   „Insecure origins treated as secure” → `http://<PC IP>:8397` → Enabled → Relaunch.
   Utána teljes képernyőn (⛶) a kijelző nem alszik el.
 
+## Görbék fül (telemetria-elemzés)
+- Két tetszőleges kör egymáson a pálya mentén: sebesség, időkülönbség, gáz, fék (ABS/TC jelöléssel),
+  fokozat, kormány. „A” és „B” kör választható az aktuális sessionből vagy ugyanazon a pályán készült
+  korábbi felvételekből (pl. a csapattársad felvételéből is, ha átküldi a fájlt).
+- Kanyargombok (K1…) a nagyításhoz; koppintás / húzás a görbéken: kurzor, értékek, a minitérképen a két kör íve.
+- G-G diagram és **vezetési szokások** kanyaronként: gurulás (se gáz, se fék), ABS, TC, gázelvétel a
+  kijáraton, fékelengedés jellege (trail braking), csúcssebesség, legkisebb fokozat, átlagos G – a B körhöz mérve.
+- A program minden kör végén elmenti a kör teljes görbéjét (4 m-enként); a korábbi felvételekből a
+  10 Hz-es adatokból áll vissza (kormány és ív nélkül).
+
 ## Felvételek és visszajátszás
 - A program minden sessiont magától felvesz (pálya + autó + session szerint külön fájlba,
   csak a játékban töltött időt): `tablet\felvetelek\*.lmurec` (tömörített; 30 perc kb. 5–8 MB).

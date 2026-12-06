@@ -6,6 +6,7 @@
 - az adatok lekerdezessel jonnek (/api/snap), mert a Cloudflare ingyenes
   gyors alagutja nem tovabbitja az SSE adatfolyamot
 """
+import json
 import os
 import secrets
 import shutil
@@ -78,6 +79,19 @@ class Viewer:
                     seq, msgs = v.tel.snapshot(since)
                     body = ('{"seq":%d,"msgs":[%s]}' % (seq, ",".join(msgs))).encode("utf-8")
                     return self.send(body, "application/json; charset=utf-8")
+                if rest in ("api/traces", "api/trace"):       # az elo session korgorbei (csak olvasas)
+                    anal = v.tel.track.anal if v.tel.track.key else None
+                    if rest == "api/traces":
+                        body = json.dumps({"traces": anal.trace_list() if anal else []}).encode("utf-8")
+                        return self.send(body, "application/json; charset=utf-8")
+                    try:
+                        tid = int(self.path.split("id=")[1].split("&")[0]) if "id=" in self.path else 0
+                    except ValueError:
+                        tid = 0
+                    js = anal.trace_json(tid) if anal else None
+                    if js is None:
+                        return self.send(b"Nincs ilyen kor.", "text/plain; charset=utf-8", 404)
+                    return self.send(js.encode("utf-8"), "application/json; charset=utf-8")
                 name = rest or "index.html"
                 if name.startswith("api/"):
                     return self.send(b"Nincs ilyen oldal.", "text/plain; charset=utf-8", 404)

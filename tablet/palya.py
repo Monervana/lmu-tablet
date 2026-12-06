@@ -244,7 +244,8 @@ class TrackMap:
                 if self.lap_first:
                     self.anal.start_lap()
                 else:
-                    self.anal.finish_lap(lt, valid=not self.lap_invalid and not self.lap_pit)
+                    self.anal.finish_lap(lt, valid=not self.lap_invalid and not self.lap_pit, lapno=self.lap_no,
+                                         pit=self.lap_pit)
                     if self.anal.new_corners:
                         self.anal.new_corners = False
                         if self.done:
@@ -378,7 +379,10 @@ class TrackMap:
         pts, nx, nz = self._geo
         along = (x - pts[b][0]) * nz[b] - (z - pts[b][1]) * nx[b]
         s_cont = b * BIN + max(-BIN, min(BIN, along))
-        self.anal.sample(s_cont, t["et"] - getattr(self, "lap_t0", t["et"]), t["spd"], t.get("thr", 0.0), t.get("brk", 0.0))
+        acc = t.get("acc") or (0.0, 0.0, 0.0)
+        ext = {"steer": t.get("steer"), "gear": t.get("gear"), "glat": acc[0] / 9.81, "glon": acc[2] / 9.81,
+               "abs": t.get("absOn"), "tc": t.get("tcOn"), "off": off if dist < 16 else None}
+        self.anal.sample(s_cont, t["et"] - getattr(self, "lap_t0", t["et"]), t["spd"], t.get("thr", 0.0), t.get("brk", 0.0), ext)
         if b != self.own_last_b and off_wheels < 2 and t["spd"] > 20:   # szakaszonkent egy minta
             self.own_last_b = b
             self.elev_y[b].append(y)
