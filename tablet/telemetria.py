@@ -72,7 +72,7 @@ TI_TEXT = {"car": (32, 64), "track": (96, 64), "model": (796, 30),
            "cmpF": (620, 18), "cmpR": (638, 18)}
 # TelemWheelV01
 # mWear: az LMU-ban a MARADEK gumi aranya (1.0 = uj) - valos naplobol ellenorizve
-TW = {"brakeT": (24, "<d"), "press": (120, "<d"), "wear": (152, "<d"), "flat": (177, "<?"),
+TW = {"brakeT": (24, "<d"), "latV": (64, "<d"), "lonV": (72, "<d"), "press": (120, "<d"), "wear": (152, "<d"), "flat": (177, "<?"),
       "carcass": (204, "<d"), "optimal": (236, "<f")}
 # ScoringInfoV01
 # rF2/LMU session-kodok -> rovid nev (a felvetelek nevehez)
@@ -104,6 +104,32 @@ def _unpack(buf, spec, base=0):
 def _text(buf, spec, base=0):
     return {k: buf[base + o:base + o + n].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
             for k, (o, n) in spec.items()}
+
+
+BAL_G = 0.5           # ennyi oldal-G felett merjuk az auto egyensulyat
+PHASES = 3            # kanyarbemenet (fek), kozep, kijarat (gaz)
+
+
+def slip_balance(t):
+    """Az elso es a hatso kerekek atlagos csuszasi szogenek kulonbsege (fok):
+    + = az eleje csuszik jobban (alulkormanyzott), - = a hatulja (tulkormanyzott). None, ha nem merheto."""
+    w = t.get("wheels") or []
+    if len(w) < 4 or t.get("spd", 0) < 40:
+        return None
+    a = []
+    for x in w:
+        lat, lon = x.get("latV"), x.get("lonV")
+        if lat is None or lon is None or abs(lon) < 5:
+            return None
+        a.append(math.degrees(math.atan2(abs(lat), abs(lon))))
+    if max(a) > 25:                     # porges / utkozes: nem egyensuly-adat
+        return None
+    return (a[0] + a[1]) / 2 - (a[2] + a[3]) / 2
+
+
+def bal_phase(brk, thr):
+    """Kanyarfazis a pedalokbol: 0 = bemenet (fekezes), 1 = kozep, 2 = kijarat (gaz)."""
+    return 0 if brk >= 0.1 else 2 if thr >= 0.6 else 1
 
 
 def k2c(v):
@@ -178,6 +204,8 @@ class LmuReader:
             w["optimal"] = k2c(w["optimal"]) if w["optimal"] > 0 else 0.0
             wheels.append(w)
         t["wheels"] = wheels
+        t["yaw"] = struct.unpack_from("<d", b, 312)[0]          # mLocalRot.y (rad/s)
+        t["bal"] = slip_balance(t)
         return t
 
     def scoring(self):
@@ -230,6 +258,13 @@ class FakeReader:
         self.race_len = 1800.0
         self._laps = {}                       # korszam -> (v[], mod[], t[], koridő)
         self._starts = [0.0]                  # a sajat korok kezdo ideje
+
+    # teszthez: FAKE_END=<mp> kornyezeti valtozo -> ennyi jatekido utan "a futam veget ert" (gamePhase 8),
+    # 20 mp mulva a sajat auto beall a boxba
+    END = float(os.environ.get("FAKE_END") or 0)
+
+    def _over(self, et):
+        return self.END > 0 and et >= self.END
 
     def _lap_profile(self, k):
         """A sajat auto k. kore: korrol korre kicsit mas fekpont, csucsponti sebesseg, gazadas, es
@@ -376,6 +411,11 @@ class FakeReader:
         spd = v_ms * 3.6
         brake, thr, abs_on, tc_on = self._extra
         lon = {0: brake * self.DEC / G, 1: 0.1, 2: -self.ACC / G * thr, 3: -0.05}[mode] + math.cos(et * 19) * 0.04
+        # auto-egyensuly (demo): kanyaronkent mas jelleg; fekezve tolja az eleje, gazra kicsit a hatulja
+        arb_r = 1 + 2 * ((laps // 4) % 2)              # demo: 4 koronkent valtozik a hatso stabilizator
+        char = 0.7 * math.sin(frac * 2 * math.pi * 3 + 0.6) + 0.25 - 0.12 * (arb_r - 1)
+        bal = (char + (0.5 * brake if brake > 0.1 else 0.0) - (0.9 * thr if thr > 0.6 else 0.0)) * min(1.0, abs(lat) / 1.2)
+        bal += 0.15 * math.sin(et * 7.3) + 0.1 * math.sin(laps * 2.1)
         fuel = 100 - 2.92 * (et / lt) - 0.0
         ve = 1.0 - 0.0381 * (et / lt)
         wear = [0.0062 * (et / lt) * k for k in (1.0, 0.95, 1.12, 1.0)]
@@ -400,12 +440,13 @@ class FakeReader:
             "lapInvalid": False, "absOn": abs_on, "tcOn": tc_on, "limiter": False,
             "tc": 5, "tcMax": 11, "tcSlip": 4, "tcSlipMax": 11, "tcCut": 3, "tcCutMax": 11,
             "abs": 6, "absMax": 11, "map": 2, "mapMax": 5, "mig": 3, "migMax": 7,
-            "arbF": 18, "arbFMax": 30, "arbR": 1, "arbRMax": 30, "tlSteps": 3, "regen": 0.0, "soc": 0.0,
+            "arbF": 18, "arbFMax": 30, "arbR": arb_r, "arbRMax": 30, "tlSteps": 3, "regen": 0.0, "soc": 0.0,
             "ve": ve, "gapCarAhead": 1.8, "gapCarBehind": 0.9,
             "gapPlaceAhead": 1.4 + 0.1 * math.sin(et / 40), "gapPlaceBehind": 0.8 + 0.3 * math.sin(et / 33),
             "car": "TF Sport #33 Corvette Z06 GT3.R", "track": "Portimão", "model": "Corvette Z06 GT3.R",
             "cmpF": "Medium", "cmpR": "Medium", "acc": (lat * G, 0.0, lon * G), "spd": spd,
             "clsId": 6, "dents": [0, 0, 1, 0, 0, 0, 0, 0], "wheels": tw, "pos": (px, py, pz),
+            "bal": bal if spd > 40 else None, "yaw": 0.0,
         }
 
     def scoring(self):
@@ -430,6 +471,8 @@ class FakeReader:
                 "x": 0.0, "y": 0.0, "z": 0.0})
             # mindenki mas versenyivet hasznal (oldaleltolas a palya szelessegen belul)
             lx, ly, lz = self._place(frac, ((i % 5) - 2) * 1.3 + 2.2 * math.sin(2 * math.pi * frac * 7 + i))
+            if i == 0 and self._over(et - 20):
+                vehs[-1]["inPits"], vehs[-1]["pitState"] = True, 5     # teszt: a futam vege utan beall
             if i % 4 == 1 and 0.60 < frac < 0.62:
                 lx, lz = lx + 35, lz + 25            # kicsuszas
             vehs[-1]["x"], vehs[-1]["y"], vehs[-1]["z"] = lx, ly, lz
@@ -446,7 +489,7 @@ class FakeReader:
         for place, i in enumerate(sorted(range(len(vehs)), key=lambda k: -progs[k]), 1):
             vehs[i]["place"] = place
         return {"session": 10, "curET": et, "endET": self.race_len, "maxLaps": 2147483647,
-                "lapDist": self.TRACK, "numVeh": len(vehs), "phase": 5, "yellow": 0, "inRealtime": True,
+                "lapDist": self.TRACK, "numVeh": len(vehs), "phase": 8 if self._over(et) else 5, "yellow": 0, "inRealtime": True,
                 "cloud": 0.4, "rain": 0.0, "air": 21.5, "trackT": 31.0 - et / 600, "wetMin": 0.0,
                 "wetMax": 0.0, "wetAvg": 0.0, "timeLeft": max(0.0, self.race_len - et), "grip": 2,
                 "tlPerPen": 12, "tlPerPoint": 3, "track": "Portimão",
@@ -516,6 +559,7 @@ class RaceModel:
         self.laps = []
         self.snap = None          # allapot az aktualis kor elejen
         self.flags = {}           # a kor kozben gyujtott jelzesek
+        self.bal = [[0.0, 0] for _ in range(PHASES)]   # a kor egyensulya fazisonkent (osszeg, db)
         self.pending = []         # [(esedekes, rekord)] - korido a scoringbol kesve jon
         self.last_tlap = None
         self.csv_path = None
@@ -531,6 +575,12 @@ class RaceModel:
             f["yellow"] = True
         if sc_me and sc_me.get("inPits"):
             f["pit"] = True
+        bal = t.get("bal")
+        acc = t.get("acc")
+        if bal is not None and acc and abs(acc[0]) >= BAL_G * G:
+            ph = self.bal[bal_phase(t.get("brk", 0.0), t.get("thr", 0.0))]
+            ph[0] += bal
+            ph[1] += 1
         if self.last_tlap is None:
             self.last_tlap = t["lap"]
             self.snap = None      # kor kozben kapcsolodtunk: ez a kor nem teljes
@@ -546,6 +596,7 @@ class RaceModel:
         self.last_tlap = t["lap"]
         self.snap = new_snap
         self.flags = {"pit": bool(sc_me and sc_me.get("inPits"))}
+        self.bal = [[0.0, 0] for _ in range(PHASES)]
 
     @staticmethod
     def make_snap(t):
@@ -555,7 +606,8 @@ class RaceModel:
     @staticmethod
     def settings(t):
         return {"bb": round((1 - t["rbb"]) * 100, 1) if 0 < t["rbb"] < 1 else None,
-                "tc": t["tc"], "abs": t["abs"], "map": t["map"], "mig": t["mig"]}
+                "tc": t["tc"], "tcSlip": t.get("tcSlip"), "tcCut": t.get("tcCut"), "abs": t["abs"],
+                "map": t["map"], "mig": t["mig"], "arbF": t.get("arbF"), "arbR": t.get("arbR")}
 
     def lap_record(self, a, b, t):
         rec = {"meas": round(b["et"] - a["et"], 3),   # a telemetriabol mert koridő (tartalek)
@@ -565,6 +617,7 @@ class RaceModel:
                "wear_left": [w * 100 for w in b["wear"]],
                "press": [round(w["press"], 1) for w in t["wheels"]],
                "carcass": [round(w["carcass"], 1) for w in t["wheels"]],
+               "bal": [round(s / c, 2) if c >= 30 else None for s, c in self.bal],
                **self.settings(t), **self.flags}
         if all(w["press"] == 0 for w in t["wheels"]):
             rec["pit"] = True           # garazs / ujraindulas: nincs ervenyes adat
@@ -601,8 +654,9 @@ class RaceModel:
     CSV_COLS = [("kor", "n"), ("ido", "clock"), ("korido", "time"), ("s1", "s1"), ("s2", "s2"),
                 ("s3", "s3"), ("helyezes", "pos"), ("uzemanyag_fogyas_l", "fuel_used"),
                 ("uzemanyag_maradt_l", "fuel_left"), ("ve_fogyas_pct", "ve_used"),
-                ("ve_maradt_pct", "ve_left"), ("BB", "bb"), ("TC", "tc"), ("ABS", "abs"),
-                ("map", "map"), ("migracio", "mig"), ("palya_C", "trackT"), ("levego_C", "air"),
+                ("ve_maradt_pct", "ve_left"), ("BB", "bb"), ("TC", "tc"), ("TC_slip", "tcSlip"),
+                ("TC_cut", "tcCut"), ("ABS", "abs"), ("map", "map"), ("migracio", "mig"),
+                ("stab_elol", "arbF"), ("stab_hatul", "arbR"), ("palya_C", "trackT"), ("levego_C", "air"),
                 ("nedvesseg_pct", "wet"), ("eso_pct", "rain"), ("box", "pit"), ("ervenytelen", "invalid"),
                 ("sarga", "yellow")]
     WHEEL_COLS = ["BE", "JE", "BH", "JH"]
@@ -623,11 +677,13 @@ class RaceModel:
                 head = [c for c, _ in self.CSV_COLS]
                 head += [f"kopas_{x}_pct" for x in self.WHEEL_COLS] + [f"gumi_maradt_{x}_pct" for x in self.WHEEL_COLS]
                 head += [f"nyomas_{x}_kPa" for x in self.WHEEL_COLS] + [f"karkasz_{x}_C" for x in self.WHEEL_COLS]
+                head += ["egyensuly_bemenet_fok", "egyensuly_kozep_fok", "egyensuly_kijarat_fok"]
                 if new:
                     w.writerow(head)
                 row = [self.fmt(rec.get(k)) for _, k in self.CSV_COLS]
                 for key in ("wear_used", "wear_left", "press", "carcass"):
                     row += [self.fmt(x) for x in rec.get(key, [None] * 4)]
+                row += [self.fmt(x) for x in (rec.get("bal") or [None] * 3)]
                 w.writerow(row)
         except OSError:
             pass
@@ -755,12 +811,62 @@ class Telemetry:
         # session-felvetel (a demot csak teszthez, REC_DEMO=1 kornyezeti valtozoval)
         self.rec = felvetel.Recorder(enabled=not demo or bool(os.environ.get("REC_DEMO")))
         atexit.register(self.rec.close)
+        # session vege: a jatek jelzi (gamePhase 8), majd az auto beall a boxba / megall / letelik a levezeto kor
+        self.over_t = None
+        self.still_since = None
+        self.ended = False
+        self.end_info = None
+
+    def summary(self):
+        """Az utolso allas roviden (a menu / session vege kartyara)."""
+        if not self.model.key:
+            return None
+        try:
+            sl = json.loads(self.latest["slow"][1]) if "slow" in self.latest else {}
+        except (ValueError, KeyError):
+            sl = {}
+        laps = [r for r in self.model.laps if r.get("time")]
+        valid = [r["time"] for r in laps if not r.get("invalid") and not r.get("pit")]
+        return {"pos": sl.get("pos"), "count": sl.get("count"), "clsPos": sl.get("clsPos"), "clsCount": sl.get("clsCount"),
+                "cls": sl.get("clsTag") or sl.get("cls"), "lap": sl.get("lap"), "laps": len(laps),
+                "best": min(valid) if valid else sl.get("bestLap"), "last": laps[-1]["time"] if laps else None,
+                "track": sl.get("track"), "car": sl.get("car"), "session": self._session_name(),
+                "rec": os.path.basename(self.rec.path) if self.rec.path else None}
+
+    def _session_name(self):
+        code = self.model.key.split("|")[-1] if self.model.key else ""
+        return SESSION_NAMES.get(int(code), code) if code.isdigit() else code
+
+    def state_message(self):
+        m = {"t": "state", "s": self.state or "off"}
+        if self.state == "ended":
+            m["sum"] = self.end_info
+        elif self.state == "pause":
+            m["sum"] = self.summary()
+        return m
+
+    def watch_end(self, t, me, sc, now):
+        """A session vegenek felismerese: gamePhase 8 utan, amikor az auto beall a boxba, megall, vagy
+        letelt 4 perc (levezeto kor). Ekkor a felvetel lezarul, a tablet osszefoglalot kap."""
+        if sc["phase"] != 8 or self.ended:
+            if sc["phase"] != 8:
+                self.over_t = self.still_since = None
+            return
+        if self.over_t is None:
+            self.over_t = now
+        self.still_since = (self.still_since or now) if t["spd"] < 2 else None
+        in_pits = bool(me and (me.get("inPits") or (me.get("pitState") or 0) >= 4))
+        if in_pits or (self.still_since and now - self.still_since > 5) or now - self.over_t > 240:
+            self.ended = True
+            self.end_info = self.summary()
+            self.rec.finish()
 
     # --- olvasas
     def loop(self):
         lat = lon = 0.0
         last_et, last_change = None, 0.0
         last_fast = last_slow = 0.0
+        last_live = time.perf_counter()
         sc, me = None, None
         prev_t = time.perf_counter()
         while True:
@@ -781,15 +887,27 @@ class Telemetry:
                 live = now - last_change < 1.0
             else:
                 live = False
+            if live:
+                last_live = now
             state = "live" if live else ("pause" if t is not None else "off")
+            if self.ended:
+                # uj session (masik palya/auto/session, vagy ujrainditott futam) -> vege az "ended" allapotnak
+                fresh = live and sc and (f"{sc['track']}|{t['car']}|{sc['session']}" != self.model.key or sc["phase"] < 8
+                                         and self.model.last_tlap is not None and t["lap"] < self.model.last_tlap)
+                if fresh:
+                    self.ended, self.over_t, self.still_since, self.end_info = False, None, None, None
+                else:
+                    state = "ended"
             if state != self.state:
                 self.state = state
                 self.on_status(state == "live", {"live": "élő adat", "pause": "szünet / menü",
-                                                 "off": "nincs játék"}[state])
-            if not live:
+                                                 "off": "nincs játék", "ended": "session vége"}[state])
+            if state != "live":
+                if not live and now - last_live > 20:
+                    self.rec.suspend()               # hosszabb menu: a felvetel lezarul (visszateresnel folytatodik)
                 if now - last_fast > 0.5:
                     last_fast = now
-                    self.broadcast({"t": "state", "s": state})
+                    self.broadcast(self.state_message())
                 continue
             if sc:
                 key = f"{sc['track']}|{t['car']}|{sc['session']}"
@@ -799,6 +917,7 @@ class Telemetry:
                     self.rec.key = None                       # ujrakezdett session is uj felvetel
                     self.rec.session(key, f"{sc['track']} {t['car']} {SESSION_NAMES.get(sc['session'], sc['session'])}", init)
                 self.model.on_telemetry(t, me, sc["phase"])
+                self.watch_end(t, me, sc, now)
                 try:
                     self.track.feed_player(t, bool(me and me["inPits"]))
                 except Exception as e:   # a terkep hibaja ne allitsa le az adatfolyamot
@@ -1124,7 +1243,7 @@ class Telemetry:
                 self.send_header("Connection", "keep-alive")
                 self.end_headers()
                 q = queue.Queue()
-                q.put(dumps({"t": "state", "s": src.state or "off"}))
+                q.put(dumps(src.state_message()))
                 if src.last_slow and src.state == "live":
                     q.put(dumps(src.last_slow))
                 q.put(dumps(src.laps_message()))

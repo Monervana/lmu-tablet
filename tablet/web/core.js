@@ -160,10 +160,11 @@ const App = {
     }
     if (m.t === "state" && this.REC) { this.setStatus(T("▶ VISSZAJÁTSZÁS"), "warn"); this.setLive(m.s === "live"); return; }
     if (m.t === "state") {
-      const map = { live: [T("élő"), "ok"], pause: [T("szünet"), "warn"], off: [T("nem fut"), "bad"] };
+      const map = { live: [T("élő"), "ok"], pause: [T("szünet"), "warn"], off: [T("nem fut"), "bad"], ended: [T("session vége"), "warn"] };
       const [txt, cls] = map[m.s] || map.off;
       this.setStatus(this.DEMO ? "DEMO" : txt, this.DEMO ? "warn" : cls);
       this.setLive(m.s === "live");
+      this.modules.forEach((x) => x.onState && x.onState(m));
       return;
     }
     if (m.t === "tel") {

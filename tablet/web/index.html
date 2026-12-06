@@ -43,6 +43,7 @@
         <div class="row-between"><span class="lbl">DELTA A LEGJOBBHOZ</span><span class="lbl" id="r-lapno">KÖR –</span></div>
         <div class="delta" id="r-delta">±0.00</div>
         <div class="delta-bar"><i id="r-delta-bar"></i></div>
+        <div class="coach" id="r-coach" role="button"></div>
         <div class="laptimes">
           <div><span class="lbl">MOSTANI</span><b id="r-cur">–:–</b></div>
           <div><span class="lbl">UTOLSÓ</span><b id="r-last">–:–</b></div>
@@ -150,12 +151,17 @@
         <div class="an-legend"><span>gyorsabb</span><i></i><span>lassabb</span></div>
       </div>
       <div class="glass card an-tablecard">
+        <div class="seg an-view" id="an-view"><button class="on" data-v="time">Kanyarok – idő</button><button data-v="bal">Egyensúly &amp; beállítás</button></div>
         <div class="an-sum" id="an-sum"></div>
         <div class="an-note" id="an-note"></div>
-        <div class="an-row an-head"><div>Kanyar</div><div>Idő</div><div>Fékpont<small> (m a csúcs előtt)</small></div>
+        <div class="an-row an-head" id="an-head"><div>Kanyar</div><div>Idő</div><div>Fékpont<small> (m a csúcs előtt)</small></div>
           <div>Csúcs<small> km/h</small></div><div>Teljes gáz<small> (m a csúcs után)</small></div><div>Mi történt</div></div>
         <div id="an-rows" class="an-rows"></div>
-        <span class="lbl hint">Mindent a legjobb (érvényes) körödhöz mérünk; alatta az eltérés (zöld: jobb, piros: rosszabb). Egy kanyar = a fékezés előtti egyenestől a kijárat utáni leggyorsabb pontig, így az idők összeadva a teljes köridő-különbséget adják. Koppints egy sorra: a térképen kiemelődik.</span>
+        <div class="an-row an-head an-bhead" id="an-bhead" hidden><div>Kanyar</div><div>Bemenet<small> fékezve</small></div>
+          <div>Közép</div><div>Kijárat<small> gázon</small></div><div>Jelleg</div></div>
+        <div id="an-brows" class="an-rows" hidden></div>
+        <span class="lbl hint" id="an-hint">Mindent a legjobb (érvényes) körödhöz mérünk; alatta az eltérés (zöld: jobb, piros: rosszabb). Egy kanyar = a fékezés előtti egyenestől a kijárat utáni leggyorsabb pontig, így az idők összeadva a teljes köridő-különbséget adják. Koppints egy sorra: a térképen kiemelődik.</span>
+        <span class="lbl hint" id="an-bhint" hidden>Egyensúly: az első és a hátsó kerekek átlagos csúszási szögének különbsége (fok), csak kanyarban (0,5 G felett). AK = alulkormányzott (az eleje csúszik jobban), TK = túlkormányzott (a hátulja). A kanyarok értéke a session összes köréből átlagolt. A javaslatok irányok: egyszerre egy dolgot változtass, és nézd meg a változatok táblájában, mit hozott.</span>
       </div>
     </div>
   </section>
@@ -329,6 +335,7 @@
     </div>
    </div>
   </section>
+  <div id="idle" class="idle" hidden></div>
 </main>
 
 <div id="recbar" class="recbar glass" hidden>
@@ -357,11 +364,14 @@
 <script src="gforce.js"></script>
 <script src="map.js"></script>
 <script src="view3d.js"></script>
+<script src="egyensuly.js"></script>
 <script src="elemzes.js"></script>
 <script src="gorbek.js"></script>
 <script src="buttons.js"></script>
 <script src="log.js"></script>
 <script src="felvetel.js"></script>
+<script src="coach.js"></script>
+<script src="idle.js"></script>
 <script>App.start();</script>
 </body>
 </html>

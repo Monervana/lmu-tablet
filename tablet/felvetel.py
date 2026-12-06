@@ -39,6 +39,8 @@ class Recorder:
         self.last_flush = 0.0
         self.last_type = {}
         self.last_corner_lap = None
+        self.suspended = False    # menu / szunet: a fajl lezarva, de ugyanaz a session ide folytatodik
+        self.ended = False        # a session veget ert: nem ir tobbet (uj session -> uj fajl)
         self.lock = threading.Lock()
 
     def session(self, key, label, initial=()):
@@ -50,6 +52,7 @@ class Recorder:
             self.key = key
             self.t = 0.0
             self.last_wall = None
+            self.suspended = self.ended = False
             self.last_type = {}
             self.last_corner_lap = None
             try:
@@ -68,10 +71,17 @@ class Recorder:
 
     def add(self, typ, msg, force=False, obj=None):
         """Egy kimeno uzenet (json szoveg). Csak elo jatek kozben hivodik."""
-        if self.f is None or typ in SKIP:
+        if typ in SKIP or (self.f is None and not self.suspended):
             return
         now = time.monotonic()
         with self.lock:
+            if self.f is None and self.suspended and self.path and not self.ended:
+                try:                                   # visszatert a palyara: ugyanabba a fajlba folytatjuk
+                    self.f = gzip.open(self.path, "at", encoding="utf-8", compresslevel=6)
+                    self.suspended = False
+                    self.last_wall = None
+                except OSError:
+                    return
             if self.f is None:
                 return
             if self.last_wall is not None:
@@ -106,6 +116,21 @@ class Recorder:
         with self.lock:
             self._close()
             self.key = None
+
+    def suspend(self):
+        """Hosszabb szunet / menu: a fajl lezarul (a lista mar nem 'felvetel folyik'), de ha ugyanabba a
+        sessionbe tersz vissza, ugyanide folytatodik."""
+        with self.lock:
+            if self.f is not None:
+                self._close()
+                self.suspended = True
+
+    def finish(self):
+        """A session veget ert (pl. a futam lezarult): a felvetel kesz, tobbet nem ir bele."""
+        with self.lock:
+            self._close()
+            self.suspended = False
+            self.ended = True
 
 
 # ---------------------------------------------------------------- visszajatszas

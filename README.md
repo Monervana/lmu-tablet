@@ -3,7 +3,8 @@
 > **English summary** – A second-screen race dashboard for *Le Mans Ultimate* that runs in a
 > tablet/phone browser. It reads the game's official shared memory (read-only, no game files are
 > modified) and shows: live timing & delta, a learned track map with sector flags and every car's
-> racing line, a 3D speed "wall", corner-by-corner analysis against your best lap, fuel/VE &
+> racing line, a 3D speed "wall", corner-by-corner analysis against your best lap, a live coach
+> (per-corner tips while driving), car balance (understeer/oversteer) with setup suggestions, fuel/VE &
 > tyre strategy, an F1-style G-force meter, touch buttons (via vJoy) and a lap log. Friends can
 > watch live through a free Cloudflare quick tunnel – no install needed on their side. Every session is
 > recorded automatically and can be replayed later on the tablet (all tabs work in replay).
@@ -44,7 +45,7 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   böngésző nyelve; a PC-s ablakban is van ilyen gomb). Szótár: `tablet\web\i18n.js`.
 - Indítás után a PC-n megnyílik egy kis ablak a címmel; ezt kell megnyitni a tablet
   Chrome-jában: `http://<PC IP>:8397/`. Játék nélküli próba: `...:8397/?demo`.
-- Fülek: Verseny, Térkép, 3D, Elemzés, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések
+- Fülek: Verseny, Térkép, 3D, Elemzés, Görbék, Stratégia, Gumi & pálya, G-erő, Gombok, Napló. A figyelmeztetések
   (sárga, safety car, kék zászló, gyorsabb osztály mögötted, box kérve) minden fülön látszanak.
 - Térkép fül: a pályát a mezőny mozgásából rajzolja fel (első alkalommal kb. egy kör),
   és pályánként elmenti (`tablet\palyak\`); a sárga szektor villogva kiemelődik.
@@ -58,8 +59,21 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
   köröddel: idő ±, fékpont, csúcsponti sebesség, teljes gáz pontja, és röviden, hogy mi történt.
   A pálya az időveszteség szerint színeződik (zöld gyorsabb, piros lassabb). A kanyarokat az első
   érvényes saját körödből ismeri fel és pályánként menti; „Pálya újratanulása” ezt is újrakezdi.
+- **Élő edző** (Verseny fül, a delta alatt): a következő kanyar előtt megmondja, mit csinálj másképp
+  az előző körödben abban a kanyarban történtek alapján (fékpont, csúcsponti sebesség, teljes gáz – a
+  legjobb körödhöz mérve); a kanyar után azonnal visszajelez (± idő és ok); a kör végén megmutatja a két
+  legnagyobb veszteséget. Egy érvényes kör után indul; koppintással ki-/bekapcsolható.
+- **Egyensúly & beállítás** (Elemzés fül, második nézet): kanyaronként és kanyarfázisonként (bemenet
+  fékezve, közép, kijárat gázon) mutatja, alul- (AK) vagy túlkormányzott (TK) az autó. Mérése: az első és
+  a hátsó kerekek átlagos csúszási szögének különbsége, 0,5 G feletti kanyarokban. Ebből konkrét
+  javaslatot ad (autóban: BB, TC, stabilizátorok a mostani értékekkel; garázsban; vezetésben), és a
+  **beállítás-változatok** táblában összeveti, melyik beállítással voltál gyorsabb ebben a sessionben.
+- Session vége és menü: a futam végét (és a garázsba / menübe lépést) felismeri, lezárja a felvételt, és a
+  kijelzőn összefoglalót mutat (helyezés, legjobb kör, gyors linkek az elemzéshez és a visszajátszáshoz).
+  Indításkor, amíg nincs adat, a „Várakozás az LMU-ra…” lap a legutóbbi felvételt és a demót kínálja.
 - Gombok: `tablet\gombok.ini` (vJoy-sorszámok; a PC-s ablakban „Szerkesztés” / „Újratöltés”).
-- Körnapló: `naplo\*.csv` (magyar Excelben közvetlenül nyílik).
+- Körnapló: `naplo\*.csv` (magyar Excelben közvetlenül nyílik; körönként a beállítások – BB, TC, stabilizátorok –
+  és az autó egyensúlya is).
 - Képernyő ébren tartása akkuról: a tableten `chrome://flags` →
   „Insecure origins treated as secure” → `http://<PC IP>:8397` → Enabled → Relaunch.
   Utána teljes képernyőn (⛶) a kijelző nem alszik el.
@@ -77,6 +91,7 @@ Egyszerre csak az egyik használja a vJoy-t (a második „foglalt” hibát kap
 ## Felvételek és visszajátszás
 - A program minden sessiont magától felvesz (pálya + autó + session szerint külön fájlba,
   csak a játékban töltött időt): `tablet\felvetelek\*.lmurec` (tömörített; 30 perc kb. 5–8 MB).
+  A session végén (vagy ha 20 mp-nél tovább a menüben vagy) a felvétel szünetel / lezárul.
 - Visszanézés a tableten: Napló fül → Felvételek → ▶ Visszajátszás. Alul lejátszósáv
   (szünet, 0.5×–16×, idővonal a körök jelölésével, „● Élő” vissza az élő adathoz).
   Visszajátszásban minden fül működik: térkép, 3D, elemzés, stratégia, gumik, napló.

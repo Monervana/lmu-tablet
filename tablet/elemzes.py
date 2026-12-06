@@ -41,7 +41,8 @@ def _fill(arr):
 
 
 # a korgorbe tovabbi csatornai: szakaszonkent atlag (steer, glat, glon, off), minimum (gear), "volt-e" (abs, tc)
-AVG_CH = ("steer", "glat", "glon", "off")
+AVG_CH = ("steer", "glat", "glon", "off", "bal")
+BAL_MIN = 12           # ennyi minta kell egy kanyarfazis egyensuly-ertekehez
 
 
 class Lap:
@@ -109,6 +110,8 @@ class LapAnalyzer:
         self.apexes = list(corners) if corners else []    # kanyar-csucspontok (bin), a mentesbol is
         self.zones = []                                   # [(kezdo bin, zaro bin, csucspont bin)]
         self.ver = 0
+        self.bal_acc = {}         # kanyar (0..) -> [[osszeg, db] x 3 fazis] a session koreibol
+        self.bal_laps = 0
         self.new_corners = False
         self._prev = None
         if self.apexes:
@@ -172,6 +175,14 @@ class LapAnalyzer:
             return False
         c.lapno, c.pit = lapno, pit
         self._add_trace(c)
+        self.ensure_zones()
+        if self.zones and not pit:                 # a kanyarok egyensulya a session koreibol (box nelkul)
+            for k, z in enumerate(self.zones):
+                acc = self.bal_acc.setdefault(k, [[0.0, 0], [0.0, 0], [0.0, 0]])
+                for a, (sm, cn) in zip(acc, self._bal_sums(c, z)):
+                    a[0] += sm
+                    a[1] += cn
+            self.bal_laps += 1
         self.last = c
         if c.valid and (self.best is None or lap_time < self.best.time):
             self.prev_best, self.best = self.best, c
@@ -205,6 +216,8 @@ class LapAnalyzer:
                   brk=[None if x is None else round(x * 100) for x in lap.brk],
                   st=avg("steer", 100), la=avg("glat", 100), lo=avg("glon", 100), off=avg("off", 10),
                   g=[None if x is None else round(x) for x in gear] if gear else None,
+                  bal=[round(lap.sums["bal"][i] / lap.cnt["bal"][i] * 10) if lap.cnt["bal"][i] else None
+                       for i in range(n)],
                   abs=lap.abs, tc=lap.tc)
         js = json.dumps(tr, separators=(",", ":"))
         self.traces.append((meta, js))
@@ -269,6 +282,7 @@ class LapAnalyzer:
             bounds.append(best_j)
         # a k. kanyar zonaja: az elotte levo hatartol a sajat hatarig
         self.zones = [(bounds[k - 1], bounds[k], a[k]) for k in range(len(a))]
+        self.bal_acc, self.bal_laps = {}, 0
 
     def ensure_zones(self):
         if self.apexes and not self.zones:
@@ -293,6 +307,26 @@ class LapAnalyzer:
             return None
         return (lap.time - a) + b
 
+    def _bal_sums(self, lap, z):
+        """A kanyar-zona egyensuly-mintai fazisonkent: [[osszeg, db]] x 3 (bemenet / kozep / kijarat)."""
+        s, e, _ = z
+        n = self.n
+        out = [[0.0, 0], [0.0, 0], [0.0, 0]]
+        for j in range((e - s) % n or n):
+            b = (s + j) % n
+            c = lap.cnt["bal"][b]
+            if not c:
+                continue
+            brk, thr = lap.brk[b] or 0.0, lap.thr[b] if lap.thr[b] is not None else 0.0
+            ph = out[0 if brk >= 0.1 else 2 if thr >= 0.6 else 1]
+            ph[0] += lap.sums["bal"][b]
+            ph[1] += c
+        return out
+
+    @staticmethod
+    def _bal_avg(sums):
+        return [round(sm / c, 2) if c >= BAL_MIN else None for sm, c in sums]
+
     def _metrics(self, lap, z):
         s, e, apex = z
         n = self.n
@@ -316,7 +350,7 @@ class LapAnalyzer:
                     full = ((b - apex) % n if (b - apex) % n < n // 2 else (b - apex) % n - n) * self.bin
                     break
         return {"brake": None if brake is None else round(brake), "vmin": None if vmin is None else round(vmin),
-                "full": None if full is None else round(full)}
+                "full": None if full is None else round(full), "bal": self._bal_avg(self._bal_sums(lap, z))}
 
     def _loss(self, lap, ref, live=False):
         """Szakaszonkenti idoveszteseg (ms, + = lassabb) simitva; az elo kornel csak a megtett resz."""
@@ -346,13 +380,14 @@ class LapAnalyzer:
                "lastTime": self.last.time if self.last else None,
                "lastValid": self.last.valid if self.last else None,
                "lastIsBest": self.last is not None and self.last is self.best,
-               "bin": self.bin, "corners": [], "lossLast": None, "lossCur": None}
+               "bin": self.bin, "corners": [], "lossLast": None, "lossCur": None, "balLaps": self.bal_laps}
         if not self.zones:
             return out
         cur = self.cur
         for k, z in enumerate(self.zones):
             s, e, apex = z
-            row = {"k": k + 1, "apex": apex * self.bin, "from": s * self.bin, "to": e * self.bin}
+            row = {"k": k + 1, "apex": apex * self.bin, "from": s * self.bin, "to": e * self.bin,
+                   "bal": self._bal_avg(self.bal_acc[k]) if k in self.bal_acc else None}
             if ref:
                 rt = self._zone_time(ref, z)
                 row["ref"] = dict(self._metrics(ref, z), time=None if rt is None else round(rt, 3))

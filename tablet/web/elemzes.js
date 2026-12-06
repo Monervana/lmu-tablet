@@ -5,6 +5,8 @@
 (() => {
   let data = null;            // az utolso "corners" uzenet
   let mode = "last";          // "last" = elozo kor, "cur" = mostani kor (elo)
+  let view = "time";          // "time" = kanyaronkenti ido, "bal" = egyensuly & beallitas
+  let laps = [];              // a session korei (beallitasok + korido + egyensuly)
   let sel = null;             // kijelolt kanyar (k)
   let visible = false, dirty = true;
   let ctx = null, W = 0, H = 0, DPR = 1, geo = null, geoFor = null;
@@ -52,6 +54,14 @@
 
   // ------------------------------------------------------------ tabla
   function render() {
+    const bal = view === "bal";
+    ["#an-head", "#an-rows", "#an-hint"].forEach((q) => { $(q).hidden = bal; });
+    ["#an-bhead", "#an-brows", "#an-bhint"].forEach((q) => { $(q).hidden = !bal; });
+    $("#an-mode").style.visibility = bal ? "hidden" : "";
+    $(".an-legend").innerHTML = bal
+      ? `<span class="bc us">${T("AK = alulkormányzott")}</span><span class="bc os">${T("TK = túlkormányzott")}</span>`
+      : `<span>${T("gyorsabb")}</span><i></i><span>${T("lassabb")}</span>`;
+    if (bal) return renderBal();
     const box = $("#an-rows"), sum = $("#an-sum"), note = $("#an-note");
     if (!data || !data.ref) {
       box.replaceChildren();
@@ -100,6 +110,35 @@
     }));
   }
 
+  // ------------------------------------------------------------ egyensuly & beallitas nezet
+  function renderBal() {
+    const box = $("#an-brows"), sum = $("#an-sum"), note = $("#an-note");
+    const cs = (data && data.corners) || [];
+    const withBal = cs.filter((c) => c.bal && c.bal.some((x) => x != null));
+    const ph = Bal.phases(laps);
+    sum.innerHTML = ph.n
+      ? `${T("Autó egyensúly")} · ${T("{n} kör alapján", { n: ph.n })}: ` +
+        [0, 1, 2].map((i) => `${Bal.PH()[i]} ${Bal.chip(ph.v[i])}`).join(" ")
+      : `${T("Autó egyensúly")}`;
+    if (!withBal.length && !ph.n) {
+      note.textContent = T("Az egyensúly-méréshez legalább egy teljes kör kell (kanyarokban, 0,5 G felett). A demó és az élő adat is méri; régebbi felvételekben nincs ilyen adat.");
+      note.style.display = "";
+    } else note.style.display = "none";
+    const rows = cs.map((c) => {
+      const row = el("div", "an-row an-brow" + (sel === c.k ? " sel" : ""));
+      const b = c.bal || [null, null, null];
+      row.innerHTML = `<div class="an-k">${T("K")}${c.k}</div>` + b.map((v) => `<div>${Bal.chip(v)}</div>`).join("") +
+        `<div class="an-why">${Bal.describe(b)}</div>`;
+      row.addEventListener("click", () => { sel = sel === c.k ? null : c.k; render(); dirty = true; });
+      return row;
+    });
+    const tips = el("div", "bal-tips");
+    tips.innerHTML = Bal.suggest(laps, cs);
+    const vars = el("div", "bal-vars");
+    vars.innerHTML = Bal.variants(laps);
+    box.replaceChildren(...rows, tips, vars);
+  }
+
   // ------------------------------------------------------------ kis terkep
   function resize() {
     const c = $("#an-map"), r = c.getBoundingClientRect();
@@ -142,7 +181,7 @@
     }
     if (!geo || geoFor !== t) { geo = makeGeo(t); geoFor = t; }
     const n = t.n, P = t.pts.map(geo.f);
-    const loss = data ? (mode === "last" ? data.lossLast : data.lossCur) : null;
+    const loss = data && view !== "bal" ? (mode === "last" ? data.lossLast : data.lossCur) : null;
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     // alap
     ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
@@ -179,8 +218,9 @@
       const [xa, ya] = P[(i - 3 + n) % n], [xb, yb] = P[(i + 3) % n];
       let nx = -(yb - ya), ny = xb - xa; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
       if ((x - cx) * nx + (y - cy) * ny < 0) { nx = -nx; ny = -ny; }       // a palyan kivulre
-      const m = c[mode], d = m && m.dt;
-      const txt = d == null ? `${T("K")}${c.k}` : `${T("K")}${c.k} ${fmtD(d)}`;
+      const m = c[mode], d = view === "bal" ? null : m && m.dt;
+      const bd = view === "bal" ? Bal.dominant(c.bal) : null;
+      const txt = bd ? `${T("K")}${c.k} ${Bal.short(bd.v)}` : d == null ? `${T("K")}${c.k}` : `${T("K")}${c.k} ${fmtD(d)}`;
       ctx.font = "800 12px system-ui, sans-serif";
       const w = ctx.measureText(txt).width + 12;
       // ha atfedne egy mar kirakott cimket, kijjebb toljuk
@@ -192,7 +232,7 @@
       }
       placed.push([lx, ly, w]);
       if (dist > 30) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, ly); ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1; ctx.stroke(); }
-      ctx.fillStyle = d == null ? "rgba(10,12,18,.85)" : d > 0.03 ? "rgba(200,45,50,.92)" : d < -0.03 ? "rgba(30,150,85,.92)" : "rgba(40,46,60,.92)";
+      ctx.fillStyle = bd ? Bal.color(bd.v) : d == null ? "rgba(10,12,18,.85)" : d > 0.03 ? "rgba(200,45,50,.92)" : d < -0.03 ? "rgba(30,150,85,.92)" : "rgba(40,46,60,.92)";
       ctx.beginPath(); ctx.roundRect(lx - w / 2, ly - 10, w, 20, 6); ctx.fill();
       if (sel === c.k) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
       ctx.fillStyle = "#fff"; ctx.fillText(txt, lx, ly + 0.5);
@@ -206,6 +246,11 @@
         $$("#an-mode button").forEach((x) => x.classList.toggle("on", x === b));
         render(); dirty = true;
       }));
+      $$("#an-view button").forEach((b) => b.addEventListener("click", () => {
+        view = b.dataset.v;
+        $$("#an-view button").forEach((x) => x.classList.toggle("on", x === b));
+        render(); dirty = true;
+      }));
       new ResizeObserver(() => { if (visible) resize(); }).observe($("#an-map"));
       render();
     },
@@ -213,6 +258,7 @@
     onTrack() { geo = null; dirty = true; },
     onCorners(m) { data = m; if (visible) render(); dirty = true; },
     onSlow() { dirty = true; },
+    onLaps(m) { laps = m.laps || []; if (visible && view === "bal") render(); },
     frame(now) {
       if (visible && dirty) { dirty = false; draw(); }
     },

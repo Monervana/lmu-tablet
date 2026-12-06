@@ -381,7 +381,8 @@ class TrackMap:
         s_cont = b * BIN + max(-BIN, min(BIN, along))
         acc = t.get("acc") or (0.0, 0.0, 0.0)
         ext = {"steer": t.get("steer"), "gear": t.get("gear"), "glat": acc[0] / 9.81, "glon": acc[2] / 9.81,
-               "abs": t.get("absOn"), "tc": t.get("tcOn"), "off": off if dist < 16 else None}
+               "abs": t.get("absOn"), "tc": t.get("tcOn"), "off": off if dist < 16 else None,
+               "bal": t.get("bal") if abs(acc[0]) >= 0.5 * 9.81 else None}
         self.anal.sample(s_cont, t["et"] - getattr(self, "lap_t0", t["et"]), t["spd"], t.get("thr", 0.0), t.get("brk", 0.0), ext)
         if b != self.own_last_b and off_wheels < 2 and t["spd"] > 20:   # szakaszonkent egy minta
             self.own_last_b = b
