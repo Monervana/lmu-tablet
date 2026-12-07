@@ -73,7 +73,10 @@
         : T("Feltérképezés a mezőnyből: {p}%", { p: Math.round(m.coverage * 100) });
     $("#m-learn").textContent = src;
     $("#m-learn").className = "lbl" + (m.source === "own" ? " ok" : "");
-    $("#m-width").textContent = T(m.edges ? "Aszfaltsáv: a forgalomból tanulva ✓" : "Aszfaltsáv: tanulás alatt (1-2 kör)");
+    $("#m-width").textContent = T(!m.edges ? "Aszfaltsáv: tanulás alatt (1-2 kör)"
+      : m.edgeSrc === "fixed" ? "Pályahatár: a játék pályaadataiból, rögzítve ✓"
+      : m.edgeSrc === "game" ? "Pályahatár: a játék pályaadataiból (még gyűjt)"
+      : "Aszfaltsáv: a forgalomból tanulva ✓");
     App.trackData = track;                // a 3D nezet is ebbol dolgozik
   }
 
@@ -258,7 +261,7 @@
       });
       if (view.mode === "follow") {                 // a referencia-iv (a sajat korbol tanult vonal) halvanyan
         ctx.setLineDash([6, 8]);
-        smoothPath(centerRun(0, n)); ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1.5; ctx.stroke();
+        smoothPath(centerRun(0, n)); ctx.strokeStyle = "rgba(255,255,255,.32)"; ctx.lineWidth = 1.5; ctx.stroke();
         ctx.setLineDash([]);
       }
     } else {
@@ -371,9 +374,13 @@
     for (const c of list) {
       if (!c.trail || c.trail.length < 3 || (c.fl & 2)) continue;
       const pts = c.trail.map((t) => scr(t));
+      const seg = c.trail.slice(1).map((t, i) => Math.hypot(t[0] - c.trail[i][0], t[1] - c.trail[i][1]));
+      const lim = Math.max(25, 3 * (seg.slice().sort((x, y) => x - y)[seg.length >> 1] || 0));
       const col = c.fl & 1 ? "255,77,79" : hexRgb(CLS_COLOR[c.cls] || "#888888");
       for (let i = 1; i < pts.length; i++) {
         const a = 1 - (now - c.trail[i][2]) / TRAIL_MS;
+        // ugras (box, visszaallitas): a szokasos lepes 3-szorosanal (min. 25 m) nagyobb -> nem kotjuk ossze
+        if (seg[i - 1] > lim) continue;
         ctx.strokeStyle = `rgba(${col},${(a * 0.85).toFixed(2)})`;
         ctx.lineWidth = (c.fl & 1 ? 3.5 : 2.5) * (0.4 + 0.6 * a);
         ctx.beginPath(); ctx.moveTo(...pts[i - 1]); ctx.lineTo(...pts[i]); ctx.stroke();

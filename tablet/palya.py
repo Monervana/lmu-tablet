@@ -24,8 +24,11 @@ from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP_DIR = os.path.join(HERE, "palyak")
-VER = 4                   # v4: + magassag (elev) es palyaszelek (edges); a v3 mentes is betoltheto
-LOAD_VERS = (3, 4)
+VER = 5                   # v5: + a jatek kozepvonalabol es palyaszeleibol rogzitett palyahatar (gedges)
+LOAD_VERS = (3, 4, 5)
+GAME_SAMPLES = 40         # szakaszonkent ennyi (oldalhelyzet, jatek-kozepvonal, palyaszel) minta
+GAME_FIX_COVER = 0.92     # ennyi szakaszon kell eleg minta, hogy a palyaszeleket veglegesitsuk
+GAME_FIX_MIN = 6          # ... szakaszonkent legalabb ennyi
 WIDTH_SAMPLES = 60        # szakaszonkent ennyi oldaliranyu eltetes (palyaszelesseg)
 ELEV_SAMPLES = 15
 CAR_HALF = 1.1            # az auto fel-szelessege: a kozeppontok burkolojahoz adjuk
@@ -113,6 +116,10 @@ class TrackMap:
         self.elev_y = [deque(maxlen=ELEV_SAMPLES) for _ in range(n)]
         self.offs = [deque(maxlen=WIDTH_SAMPLES) for _ in range(n)]
         self.loaded_elev = self.loaded_edges = None
+        # a jatek sajat palya-adata: mPathLateral (oldalhelyzet a kozepvonalhoz) + mTrackEdge (a szel azon az oldalon)
+        self.gsamp = [deque(maxlen=GAME_SAMPLES) for _ in range(n)]
+        self.gedges = None              # rogzitett palyahatar vilagkoordinataban: [[bal x, z], [jobb x, z]] / szakasz
+        self.gsign = None
         self._geo = None
         self._extra_cache = None
         self._extra_new = 0
@@ -137,6 +144,7 @@ class TrackMap:
                 return                  # regi (v1/v2) vagy mas hosszu mentes: ujratanul
             self.loaded_elev = d.get("elev")
             self.loaded_edges = d.get("edges")
+            self.gedges = d.get("gedges")
             if d.get("corners"):
                 self.anal = elemzes.LapAnalyzer(n, BIN, d["corners"])
             if d.get("source") == "own":
@@ -185,6 +193,9 @@ class TrackMap:
                 pb, off, dist = self._project(v["x"], v["z"], b)
                 if dist < 16:
                     self.offs[pb].append(off)
+                pl, ed = v.get("pathLat"), v.get("edge")
+                if self.gedges is None and pl is not None and ed and dist < 25 and 1.5 < abs(ed) < 40 and abs(pl) < 30:
+                    self.gsamp[pb].append((off, pl, abs(ed)))
             self._extra_new += 1
             if not learn_geo:
                 continue
@@ -446,6 +457,80 @@ class TrackMap:
         elev = None
         if sum(1 for v in ys if v is not None) >= n * 0.5:
             elev = [round(v, 2) for v in self._smooth1(self._fill(ys), 2.0)]
+        edges, self.edge_src = self._game_edges(), "game"
+        if edges is None:
+            edges, self.edge_src = self._traffic_edges(), "traffic"
+        self._extra_cache = (elev, edges)
+        return self._extra_cache
+
+    def _game_edges(self):
+        """Palyahatar a jatek kozepvonalabol (mPathLateral) es palyaszeleibol (mTrackEdge), a sajat ivhez
+        kepesti [bal, jobb] eltolaskent. Ha mar rogzitett (gedges), abbol; kulonben a mintakbol, es ha eleg
+        a minta, rogziti es menti - utana a hatar mar nem valtozik."""
+        geo = self._geometry()
+        if not geo:
+            return None
+        pts, nx, nz = geo
+        n = self.n
+        if self.gedges and len(self.gedges) == n:
+            out = []
+            for b in range(n):
+                (lx, lz), (rx, rz) = self.gedges[b]
+                out.append([round((lx - pts[b][0]) * nx[b] + (lz - pts[b][1]) * nz[b], 1),
+                            round((rx - pts[b][0]) * nx[b] + (rz - pts[b][1]) * nz[b], 1)])
+            return out
+        full = [d for d in self.gsamp if len(d) >= 5]
+        if len(full) < n * 0.3:
+            return None
+        # elojel: az LMU oldalhelyzete balra vagy jobbra pozitiv? A helyes elojellel a jatek-kozepvonal
+        # helye (sajat ivhez kepest) szakaszon belul minden autonal ugyanaz -> kisebb a szorasa
+        sp = sm = 0.0
+        for d in full:
+            a = [o - p for o, p, _ in d]
+            c = [o + p for o, p, _ in d]
+            sp += statistics.pstdev(a)
+            sm += statistics.pstdev(c)
+        sg = 1 if sp <= sm else -1
+        if min(sp, sm) > 0.6 * max(sp, sm):
+            return None                 # nem egyertelmu (pl. mindenki ugyanott megy): meg varunk
+        self.gsign = sg
+        C, WL, WR, cnt = [None] * n, [None] * n, [None] * n, 0
+        for b, d in enumerate(self.gsamp):
+            if len(d) < 3:
+                continue
+            C[b] = statistics.median([o - sg * p for o, p, _ in d])
+            lft = [e for _, p, e in d if sg * p > 0.3]
+            rgt = [e for _, p, e in d if sg * p < -0.3]
+            WL[b] = statistics.median(lft) if lft else None
+            WR[b] = statistics.median(rgt) if rgt else None
+            if len(d) >= GAME_FIX_MIN:
+                cnt += 1
+        for b in range(n):              # ha az egyik oldalrol nincs minta: a masik oldal (kozel szimmetrikus)
+            if C[b] is not None:
+                WL[b] = WL[b] if WL[b] is not None else WR[b]
+                WR[b] = WR[b] if WR[b] is not None else WL[b]
+        if sum(1 for v in C if v is not None) < n * 0.5:
+            return None
+        C = self._smooth1(self._fill(C), 2.0)
+        WL = self._smooth1(self._fill(WL), 2.0)
+        WR = self._smooth1(self._fill(WR), 2.0)
+        width = statistics.median([a + b for a, b in zip(WL, WR)])
+        if not 6.0 <= width <= 40.0:
+            return None                 # valoszinutlen adat: marad a forgalombol tanult sav
+        out = [[round(c + l, 1), round(c - r, 1)] for c, l, r in zip(C, WL, WR)]
+        if cnt >= n * GAME_FIX_COVER and self.own_laps:
+            # rogzites vilagkoordinataban, hogy a sajat iv kesobbi finomodasa ne mozgassa a hatart
+            self.gedges = [[[round(pts[b][0] + nx[b] * l, 2), round(pts[b][1] + nz[b] * l, 2)],
+                            [round(pts[b][0] + nx[b] * r, 2), round(pts[b][1] + nz[b] * r, 2)]]
+                           for b, (l, r) in enumerate(out)]
+            self.gsamp = [deque(maxlen=GAME_SAMPLES) for _ in range(n)]
+            self.version += 1
+            self._extra_cache = None
+            self.save()
+        return out
+
+    def _traffic_edges(self):
+        n = self.n
         L, R = [None] * n, [None] * n
         for b in range(n):
             d = [o for k in range(-2, 3) for o in self.offs[(b + k) % n]]     # +-8 m-es ablak
@@ -463,8 +548,7 @@ class TrackMap:
         if sum(1 for v in L if v is not None) >= n * 0.4:
             Ls, Rs = self._smooth1(self._fill(L), 3.0), self._smooth1(self._fill(R), 3.0)
             edges = [[round(a, 1), round(b, 1)] for a, b in zip(Ls, Rs)]
-        self._extra_cache = (elev, edges)
-        return self._extra_cache
+        return edges
 
     def corners_message(self):
         if not self.key:
@@ -518,7 +602,7 @@ class TrackMap:
                 json.dump({"ver": VER, "track": self.key[0], "length": self.length, "n": self.n, "bin": BIN,
                            "source": "own" if self.own_laps else "field", "own_laps": self.own_laps,
                            "s1": s1, "s2": s2, "pts": self.points(), "elev": self.extras()[0],
-                           "edges": self.extras()[1], "corners": self.anal.apexes or None},
+                           "edges": self.extras()[1], "gedges": self.gedges, "corners": self.anal.apexes or None},
                           f, separators=(",", ":"))
         except OSError:
             pass
@@ -529,4 +613,5 @@ class TrackMap:
                 "bin": BIN, "pts": self.points() if self.key else [], "s1": s1, "s2": s2,
                 "coverage": round(self.coverage(), 3), "done": self.done,
                 "source": self.source() if self.key else "learning", "ownLaps": getattr(self, "own_laps", 0),
-                "elev": self.extras()[0] if self.key else None, "edges": self.extras()[1] if self.key else None}
+                "elev": self.extras()[0] if self.key else None, "edges": self.extras()[1] if self.key else None,
+                "edgeSrc": ("fixed" if self.gedges else getattr(self, "edge_src", None)) if self.key else None}

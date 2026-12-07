@@ -15,6 +15,7 @@
     A: null, B: null,
     zoom: null,                // null = teljes kor, kulonben {x0, x1, k}
     cur: null,                 // kurzor (m)
+    sel: null,                 // eger-huzas kozbeni kijeloles [m, m]
     recs: [],
   };
   let visible = false, dirty = true;
@@ -310,7 +311,8 @@
       b.addEventListener("click", () => zoomTo(k));
       return b;
     };
-    box.replaceChildren(mk(T("Teljes kör"), null), ...cs.map((c) => mk(T("K") + c.k, c.k)));
+    const hint = el("span", "tr-zhint", T("Húzással kijelölhetsz, görgővel nagyíthatsz (Shift+görgő: mozgatás), dupla kattintás: teljes kör · érintéssel: két ujjal csippents"));
+    box.replaceChildren(mk(T("Teljes kör"), null), ...cs.map((c) => mk(T("K") + c.k, c.k)), hint);
   }
   function zoomTo(k) {
     const tr = st.A || st.B;
@@ -427,6 +429,12 @@
     ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.font = "700 10px system-ui, sans-serif";
     ctx.fillStyle = "#ffd84d"; ctx.fillText("▬ ABS", W - padR - 4, top + 2);
     ctx.fillStyle = "#ffb14d"; ctx.fillText("▬ TC", W - padR - 50, top + 2);
+    // kijeloles (huzas kozben)
+    if (st.sel) {
+      const a = X(Math.max(x0, st.sel[0])), b = X(Math.min(x1, st.sel[1]));
+      ctx.fillStyle = "rgba(120,170,255,.16)"; ctx.fillRect(a, top, b - a, H - top);
+      ctx.strokeStyle = "rgba(120,170,255,.7)"; ctx.lineWidth = 1; ctx.strokeRect(a + 0.5, top + 0.5, b - a - 1, H - top - 1);
+    }
     // kurzor
     if (st.cur != null && st.cur >= x0 && st.cur <= x1) {
       ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 1;
@@ -563,23 +571,104 @@
     }
   }
 
-  // ------------------------------------------------------------ erintes a gorbeken
+  // ------------------------------------------------------------ erintes / eger a gorbeken: kurzor, nagyitas
+  // Eger: huzas = kijeloles -> nagyitas; gorgo = nagyitas az eger korul; Shift+gorgo (vagy oldalgorgo) = mozgatas;
+  // dupla kattintas = teljes kor. Erintes: egy ujj = kurzor, ket ujj = csippentos nagyitas es mozgatas.
+  function setZoom(a, b) {
+    const tr = st.A || st.B;
+    if (!tr) return;
+    const len = L(tr);
+    if (b - a >= len * 0.98) { st.zoom = null; }
+    else {
+      const span = Math.max(30, b - a), mid = (a + b) / 2;
+      a = mid - span / 2; b = mid + span / 2;
+      const lo = st.zoom && st.zoom.x0 < 0 ? st.zoom.x0 : 0;               // a celvonalon atnyulo kanyar-nagyitas
+      const hi = st.zoom && st.zoom.x1 > len ? st.zoom.x1 : len;
+      if (a < lo) { b += lo - a; a = lo; }
+      if (b > hi) { a -= b - hi; b = hi; }
+      st.zoom = { x0: a, x1: b, k: undefined };
+    }
+    renderChips();
+    dirty = true;
+  }
   function bindChart() {
     const c = $("#tr-canvas");
     c.style.touchAction = "pan-y";
-    const set = (e) => {
-      if (!st.X || !(st.A || st.B)) return;
+    const toX = (clientX) => {
       const r = c.getBoundingClientRect();
       const [x0, x1] = range();
-      const px = e.clientX - r.left;
-      st.cur = Math.max(x0, Math.min(x1, x0 + (px - st.padL) / (st.W - st.padL - st.padR) * (x1 - x0)));
+      return x0 + (clientX - r.left - st.padL) / (st.W - st.padL - st.padR) * (x1 - x0);
+    };
+    const set = (e) => {
+      if (!st.X || !(st.A || st.B)) return;
+      const [x0, x1] = range();
+      st.cur = Math.max(x0, Math.min(x1, toX(e.clientX)));
       dirty = true;
     };
-    let down = false;
-    c.addEventListener("pointerdown", (e) => { down = true; set(e); });
-    c.addEventListener("pointermove", (e) => { if (down || e.pointerType === "mouse") set(e); });
-    window.addEventListener("pointerup", () => { down = false; });
-    c.addEventListener("dblclick", () => { st.zoom = null; renderChips(); dirty = true; });
+    const touches = new Map();
+    let drag = null, pinch = null;
+    c.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      touches.set(e.pointerId, e.clientX);
+      if (touches.size === 2) {                   // ket ujj: csippentes
+        const [p, q] = [...touches.values()];
+        const [x0, x1] = range();
+        pinch = { d: Math.max(20, Math.abs(p - q)), m: (p + q) / 2, x0, x1, at: toX((p + q) / 2) };
+        drag = null; st.sel = null;
+        return;
+      }
+      if (e.pointerType === "mouse") drag = { from: e.clientX, x: toX(e.clientX) };
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* - */ }
+      set(e);
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, e.clientX);
+      if (pinch && touches.size >= 2) {
+        const [p, q] = [...touches.values()];
+        const d = Math.max(20, Math.abs(p - q)), m = (p + q) / 2;
+        const span = (pinch.x1 - pinch.x0) * pinch.d / d;
+        const pxW = (st.W - st.padL - st.padR) || 1;
+        const r = c.getBoundingClientRect();
+        const frac = (m - r.left - st.padL) / pxW;               // a ket ujj kozepe alatti pont helyben marad
+        const a = pinch.at - frac * span;
+        setZoom(a, a + span);
+        return;
+      }
+      if (drag && Math.abs(e.clientX - drag.from) > 6) {
+        const x = toX(e.clientX);
+        st.sel = [Math.min(drag.x, x), Math.max(drag.x, x)];
+        dirty = true;
+      }
+      if (touches.has(e.pointerId) || e.pointerType === "mouse") set(e);
+    });
+    const up = (e) => {
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
+      if (drag && st.sel) {
+        const [a, b] = st.sel;
+        st.sel = null;
+        if (b - a >= 15) setZoom(a, b);
+        dirty = true;
+      }
+      drag = null;
+    };
+    c.addEventListener("pointerup", up);
+    c.addEventListener("pointercancel", up);
+    c.addEventListener("wheel", (e) => {
+      if (!(st.A || st.B)) return;
+      e.preventDefault();
+      const [x0, x1] = range(), span = x1 - x0;
+      const pan = e.shiftKey ? e.deltaY : e.deltaX;
+      if (Math.abs(pan) > Math.abs(e.shiftKey ? 0 : e.deltaY)) {          // mozgatas
+        if (st.zoom) setZoom(x0 + pan / ((st.W - st.padL - st.padR) || 1) * span, x1 + pan / ((st.W - st.padL - st.padR) || 1) * span);
+        return;
+      }
+      const k = Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));   // gorgetes fel = nagyitas
+      const at = toX(e.clientX), f = (at - x0) / span;
+      const ns = span * k;
+      setZoom(at - f * ns, at - f * ns + ns);
+    }, { passive: false });
+    c.addEventListener("dblclick", () => { st.zoom = null; st.sel = null; renderChips(); dirty = true; });
   }
 
   async function reloadRecs() {

@@ -50,6 +50,8 @@ const I18N = (() => {
     "MUTAT": "SHOW", "Mindenki": "Everyone", "Csak az osztályom": "My class only",
     "Aszfaltsáv: tanulás alatt": "Track width: learning",
     "Aszfaltsáv: tanulás alatt (1-2 kör)": "Track width: learning (1–2 laps)",
+    "Pályahatár: a játék pályaadataiból, rögzítve ✓": "Track limits: from the game's track data, fixed ✓",
+    "Pályahatár: a játék pályaadataiból (még gyűjt)": "Track limits: from the game's track data (still collecting)",
     "Aszfaltsáv: a forgalomból tanulva ✓": "Track width: learned from traffic ✓",
     "▣ Teljes pálya": "▣ Full track", "◎ Követő nézet": "◎ Follow view",
     "− Távolabb": "− Zoom out", "+ Közelebb": "+ Zoom in", "⬆ Menetirány felfelé": "⬆ Heading up",
@@ -213,6 +215,8 @@ const I18N = (() => {
       "If you change something in the car (BB, TC, anti-roll bar…), you'll see what it did in a separate row here.",
     "Egyensúly: az első és a hátsó kerekek átlagos csúszási szögének különbsége (fok), csak kanyarban (0,5 G felett). AK = alulkormányzott (az eleje csúszik jobban), TK = túlkormányzott (a hátulja). A kanyarok értéke a session összes köréből átlagolt. A javaslatok irányok: egyszerre egy dolgot változtass, és nézd meg a változatok táblájában, mit hozott.":
       "Balance: difference of the average front and rear tyre slip angles (degrees), only in corners (above 0.5 G). US = understeer (the front slides more), OS = oversteer (the rear). Corner values are averaged over all laps of the session. Suggestions are directions: change one thing at a time and check the variants table to see what it did.",
+    "Húzással kijelölhetsz, görgővel nagyíthatsz (Shift+görgő: mozgatás), dupla kattintás: teljes kör · érintéssel: két ujjal csippents":
+      "Drag to select, scroll to zoom (Shift+scroll: pan), double-click: full lap · touch: pinch with two fingers",
     // ---------------------------------------------------------------- elo edzo
     "EDZŐ": "COACH", "Cél": "Target", "Következő": "Next", "Új legjobb kör!": "New best lap!",
     "fékpont {b} m · csúcs {v} km/h": "brake {b} m · apex {v} km/h",

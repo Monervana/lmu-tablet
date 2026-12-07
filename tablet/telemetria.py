@@ -226,6 +226,8 @@ class LmuReader:
             vx, vy, vz = struct.unpack_from("<3d", vb, o + 288)
             v["spd"] = math.sqrt(vx * vx + vy * vy + vz * vz)
             v["x"], v["y"], v["z"] = struct.unpack_from("<3d", vb, o + 264)   # mPos (vilagkoordinata, m; y = magassag)
+            # mPathLateral / mTrackEdge: oldalhelyzet a jatek (AI) kozepvonalahoz kepest, es a palyaszel azon az oldalon
+            v["pathLat"], v["edge"] = struct.unpack_from("<2d", vb, o + 112)
             vehs.append(v)
         info["vehs"] = vehs
         return info
@@ -476,6 +478,11 @@ class FakeReader:
             if i % 4 == 1 and 0.60 < frac < 0.62:
                 lx, lz = lx + 35, lz + 25            # kicsuszas
             vehs[-1]["x"], vehs[-1]["y"], vehs[-1]["z"] = lx, ly, lz
+            # a jatek "kozepvonalahoz" kepesti oldalhelyzet es a palyaszel azon az oldalon (mint az LMU-ban;
+            # itt szandekosan ellentetes elojellel, hogy az elojel-felismerest is tesztelje)
+            lat = ((i % 5) - 2) * 1.3 + 2.2 * math.sin(2 * math.pi * frac * 7 + i)
+            half = 6.0 + 2.5 * math.sin(2 * math.pi * frac * 3)
+            vehs[-1]["pathLat"], vehs[-1]["edge"] = -lat, -half if lat >= 0 else half
             # box utca a celegyenes mellett: minden 5. auto minden 2. korben azon jon, limiterrel,
             # es (mint a valodi tavoli autoknal) az mInPits/pitState sem jelzi
             if i % 5 == 3 and laps % 2 == 0 and (frac > 0.97 or frac < 0.03):
