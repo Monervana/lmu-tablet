@@ -23,9 +23,9 @@ EXT = ".lmurec"
 VERSION = 1
 
 # uzenettipusonkent a legkisebb ido ket felvett uzenet kozott (mp); ami nincs itt, az mind bekerul
-MIN_GAP = {"tel": 0.1, "slow": 0.5, "speed": 5.0, "corners": 5.0}
+MIN_GAP = {"tel": 0.1, "slow": 0.5, "speed": 5.0, "corners": 5.0, "surf": 60.0}
 SKIP = {"state", "err"}
-STATE_TYPES = ("slow", "laps", "track", "speed", "corners", "tel")
+STATE_TYPES = ("slow", "laps", "track", "surf", "speed", "corners", "tel")
 
 
 class Recorder:
@@ -317,7 +317,7 @@ def play(write, name, t0=0.0, speed=1.0, paused=False):
                 latest[typ] = js
         if len(latest) >= len(STATE_TYPES):
             break
-    for typ in ("track", "laps", "speed", "corners", "slow", "tel"):
+    for typ in ("track", "surf", "laps", "speed", "corners", "slow", "tel"):
         if typ in latest:
             write(latest[typ])
     tracks = [x for x in d.tracks if x[0] > t0]

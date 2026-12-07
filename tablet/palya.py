@@ -26,6 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAP_DIR = os.path.join(HERE, "palyak")
 VER = 5                   # v5: + a jatek kozepvonalabol es palyaszeleibol rogzitett palyahatar (gedges)
 LOAD_VERS = (3, 4, 5)
+SURF_CELL = 0.5           # talaj-racs cellameret (m)
+SURF_CAT = {2: 1, 3: 2, 4: 3, 5: 4}   # LMU mSurfaceType -> 1 fu, 2 fold, 3 kavics, 4 razoko (0/1 aszfalt)
 GAME_SAMPLES = 40         # szakaszonkent ennyi (oldalhelyzet, jatek-kozepvonal, palyaszel) minta
 GAME_FIX_COVER = 0.92     # ennyi szakaszon kell eleg minta, hogy a palyaszeleket veglegesitsuk
 GAME_FIX_MIN = 6          # ... szakaszonkent legalabb ennyi
@@ -120,6 +122,11 @@ class TrackMap:
         self.gsamp = [deque(maxlen=GAME_SAMPLES) for _ in range(n)]
         self.gedges = None              # rogzitett palyahatar vilagkoordinataban: [[bal x, z], [jobb x, z]] / szakasz
         self.gsign = None
+        # talaj-terkep: (ix, iz) -> [aszfalt, fu, fold, kavics, razoko] talalatszam (csak ahol volt nem-aszfalt)
+        self.surf = {}
+        self.surf_last = {}             # (auto, kerek) -> (x, z, kategoria, ido) a vonalmenti kitolteshez
+        self.surf_ver = 0
+        self._surf_cache = None
         self._geo = None
         self._extra_cache = None
         self._extra_new = 0
@@ -145,6 +152,12 @@ class TrackMap:
             self.loaded_elev = d.get("elev")
             self.loaded_edges = d.get("edges")
             self.gedges = d.get("gedges")
+            sf = d.get("surf")
+            if sf and sf.get("cell") == SURF_CELL:
+                c = sf.get("c") or []
+                for i in range(0, len(c) - 6, 7):
+                    self.surf[(c[i], c[i + 1])] = list(c[i + 2:i + 7])
+                self.surf_ver += 1
             if d.get("corners"):
                 self.anal = elemzes.LapAnalyzer(n, BIN, d["corners"])
             if d.get("source") == "own":
@@ -222,6 +235,75 @@ class TrackMap:
                 if self._dirty >= 8:        # tanulas kozben ~2 mp-enkent frissul a kep
                     self._dirty = 0
                     self.version += 1
+
+    # ---------------------------------------------------------------- talaj (fu, kavics, razoko), ~20 Hz
+    def feed_surface(self, contacts, now):
+        """A kerekek alatti talaj gyujtese egy 0,5 m-es vilag-racsra. Nem-aszfalt talalatnal a kerek elozo
+        helyetol vonalban kitoltunk (igy folytonos lesz a razoko / a kavicsba vezeto nyom)."""
+        if not self.key:
+            return
+        surf, last, C = self.surf, self.surf_last, SURF_CELL
+        new = False
+        for vid, ws in contacts:
+            for k, (x, z, st) in enumerate(ws):
+                if st == 6 or (x == 0.0 and z == 0.0):
+                    continue
+                cat = SURF_CAT.get(st, 0)
+                key = (round(x / C), round(z / C))
+                prev = last.get((vid, k))
+                last[(vid, k)] = (x, z, cat, now)
+                if not cat:
+                    c = surf.get(key)
+                    if c is not None and c[0] < 250:
+                        c[0] += 1
+                    continue
+                cells = [key]
+                if prev and prev[2] == cat and now - prev[3] < 0.3:
+                    d = math.hypot(x - prev[0], z - prev[1])
+                    if 0.4 < d < 12:
+                        steps = int(d / (C * 0.8))
+                        cells = [(round((prev[0] + (x - prev[0]) * j / steps) / C),
+                                  round((prev[1] + (z - prev[1]) * j / steps) / C)) for j in range(1, steps + 1)]
+                for kk in cells:
+                    c = surf.get(kk)
+                    if c is None:
+                        c = surf[kk] = [0, 0, 0, 0, 0]
+                        new = True
+                    if c[cat] < 250:
+                        c[cat] += 1
+        if new:
+            self.surf_ver += 1
+            self._surf_cache = None
+
+    def surf_message(self):
+        """A kirajzolando talajcellak: [ix, iz, tipus, ...]; tipus 1 fu, 2 fold, 3 kavics, 4 / 5 razoko piros / feher
+        (a csikozas a kor menti tavolsagbol, ~1,2 m-enkent)."""
+        if self._surf_cache is None:
+            geo = self._geometry()
+            grid = {}
+            if geo:                                     # gyors legkozelebbi-pont kereses a csikozashoz
+                for b, p in enumerate(geo[0]):
+                    grid.setdefault((int(p[0] // 20), int(p[1] // 20)), []).append(b)
+            out = []
+            for (ix, iz), c in list(self.surf.items()):
+                t = max(range(1, 5), key=lambda i: c[i])
+                if c[t] < 2 or c[t] < c[0] * 0.6:
+                    continue
+                if t == 4:
+                    x, z = ix * SURF_CELL, iz * SURF_CELL
+                    stripe = (ix + iz) & 1
+                    if geo:
+                        pts, nx, nz = geo
+                        gx, gz = int(x // 20), int(z // 20)
+                        cand = [b for dx in (-1, 0, 1) for dz in (-1, 0, 1) for b in grid.get((gx + dx, gz + dz), ())]
+                        if cand:
+                            b = min(cand, key=lambda i: (x - pts[i][0]) ** 2 + (z - pts[i][1]) ** 2)
+                            along = (x - pts[b][0]) * nz[b] - (z - pts[b][1]) * nx[b]
+                            stripe = int((b * BIN + along) / 1.2) & 1
+                    t = 4 + stripe
+                out += (ix, iz, t)
+            self._surf_cache = out
+        return {"t": "surf", "cell": SURF_CELL, "c": self._surf_cache}
 
     def _sectors(self, vehs):
         had = (len(self.s1) >= 3, len(self.s2) >= 3)
@@ -602,7 +684,9 @@ class TrackMap:
                 json.dump({"ver": VER, "track": self.key[0], "length": self.length, "n": self.n, "bin": BIN,
                            "source": "own" if self.own_laps else "field", "own_laps": self.own_laps,
                            "s1": s1, "s2": s2, "pts": self.points(), "elev": self.extras()[0],
-                           "edges": self.extras()[1], "gedges": self.gedges, "corners": self.anal.apexes or None},
+                           "edges": self.extras()[1], "gedges": self.gedges, "corners": self.anal.apexes or None,
+                           "surf": {"cell": SURF_CELL, "c": [v for (ix, iz), c in list(self.surf.items()) if sum(c[1:]) >= 2
+                                                             for v in (ix, iz, *c)]}},
                           f, separators=(",", ":"))
         except OSError:
             pass

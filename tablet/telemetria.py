@@ -51,6 +51,8 @@ OFF_TELEM = 128464            # activeVehicles(u8), playerVehicleIdx(u8), player
 OFF_TINFO = 128468            # TelemInfoV01[104], 1888 bajt
 TINFO_SIZE = 1888
 WHEEL_OFF, WHEEL_SIZE = 848, 260
+# kerekek kozelito helye az autohoz kepest (x: balra +, z: hatra +): BE, JE, BH, JH
+WHEEL_LOCAL = ((0.82, -1.45), (-0.82, -1.45), (0.80, 1.30), (-0.80, 1.30))
 
 # TelemInfoV01:  nev -> (offset, formatum)
 TI = {
@@ -207,6 +209,28 @@ class LmuReader:
         t["yaw"] = struct.unpack_from("<d", b, 312)[0]          # mLocalRot.y (rad/s)
         t["bal"] = slip_balance(t)
         return t
+
+    def wheel_contacts(self):
+        """Minden aktiv auto negy kerekenek helye (vilag x, z) es talaja: [(auto-id, [(x, z, talaj) x4])].
+        A kerekek helyzete az autohoz kepest kozelito (nyomtav ~1,6 m, tengelytav ~2,75 m)."""
+        if not self.open():
+            return []
+        active = self.raw(OFF_TELEM, 1)[0]
+        if not active:
+            return []
+        n = min(104, active)
+        blk = self.raw(OFF_TINFO, n * TINFO_SIZE)
+        out = []
+        for i in range(n):
+            o = i * TINFO_SIZE
+            px, _, pz = struct.unpack_from("<3d", blk, o + 160)
+            ori = struct.unpack_from("<9d", blk, o + 232)          # mOri[3] sorai: vilag X, Y, Z
+            ws = []
+            for k, (lx, lz) in enumerate(WHEEL_LOCAL):
+                surf = blk[o + WHEEL_OFF + k * WHEEL_SIZE + 176]
+                ws.append((px + ori[0] * lx + ori[2] * lz, pz + ori[6] * lx + ori[8] * lz, surf))
+            out.append((struct.unpack_from("<i", blk, o)[0], ws))
+        return out
 
     def scoring(self):
         """Session + osszes auto (helyezes, korok, szektorok), vagy None."""
@@ -373,6 +397,34 @@ class FakeReader:
         i = max(0, min(len(cls._arc) - 2, bisect.bisect_right(cls._arc, frac) - 1))
         a, b = cls._arc[i], cls._arc[i + 1]
         return (i + (frac - a) / ((b - a) or 1)) / (len(cls._arc) - 1)
+
+    def wheel_contacts(self):
+        """Demo: kerekek helye es talaja (a palyaszel kozelebe ero autok rumble / fu / kavics feluletet erintenek)."""
+        et = self._et()
+        out = []
+        for i in range(len(self.FIELD)):
+            _, _, _, _, frac = self._car(i, et)
+            if i == 0:
+                lat = 3.0 * math.sin(2 * math.pi * frac * 5)
+            else:
+                lat = ((i % 5) - 2) * 1.3 + 2.2 * math.sin(2 * math.pi * frac * 7 + i)
+            half = 6.0 + 2.5 * math.sin(2 * math.pi * frac * 3)
+            ws = []
+            for lx, lz in WHEEL_LOCAL:
+                f = frac - lz / self.TRACK
+                x, _, z = self._place(f, lat + lx)
+                a = abs(lat + lx)
+                if i % 4 == 1 and 0.60 < frac < 0.62:
+                    x, z, surf = x + 35, z + 25, 4          # kicsuszas a kavicsagyba
+                elif a < half - 1.2:
+                    surf = 0
+                elif a < half + 0.3:
+                    surf = 5 if math.sin(2 * math.pi * f * 9) > 0.2 else 0
+                else:
+                    surf = 2 if (f * 7) % 1 < 0.5 else 4
+                ws.append((x, z, surf))
+            out.append((i, ws))
+        return out
 
     def _place(self, frac, off):
         """Pont a palyan (ivhossz szerinti kor-hanyad) `off` m oldaleltolassal (bal = +) es magassaggal."""
@@ -811,6 +863,8 @@ class Telemetry:
         self.track_sent = -1
         self.speed_sent = (-1, 0.0)
         self.corners_sent = (-1, 0.0)
+        self.surf_sent = (None, -1, 0.0)            # (palya, verzio, ido)
+        self.last_surf_read = 0.0
         self.flag_raw = None
         # a legutobbi uzenet tipusonkent, a nezoi (lekerdezeses) szervernek: t -> (sorszam, json)
         self.latest = {}
@@ -929,6 +983,12 @@ class Telemetry:
                     self.track.feed_player(t, bool(me and me["inPits"]))
                 except Exception as e:   # a terkep hibaja ne allitsa le az adatfolyamot
                     self.broadcast({"t": "err", "msg": "terkep: " + str(e)})
+            if self.track.key and now - self.last_surf_read >= 0.05:   # talaj (fu / kavics / razoko) ~20 Hz
+                self.last_surf_read = now
+                try:
+                    self.track.feed_surface(self.reader.wheel_contacts(), now)
+                except Exception as e:
+                    self.broadcast({"t": "err", "msg": "talaj: " + str(e)})
             a = min(1.0, dt / 0.07)                      # ~70 ms simitas
             lat += a * (t["acc"][0] / G - lat)           # + = bal kanyar
             lon += a * (t["acc"][2] / G - lon)           # + = fekezes
@@ -964,6 +1024,10 @@ class Telemetry:
                             self.broadcast(self.track.speed_message())
                         while self.track.key and self.track.anal.new_traces:   # kor vege: a kor teljes gorbeje
                             self.broadcast(self.track.anal.new_traces.pop(0))
+                        sk, sv, st = self.surf_sent
+                        if self.track.key and (sk != self.track.key or (self.track.surf_ver != sv and now - st >= 10)):
+                            self.surf_sent = (self.track.key, self.track.surf_ver, now)
+                            self.broadcast(self.track.surf_message())
                         cv, ct = self.corners_sent
                         if self.track.key and self.track.anal.ver != cv and now - ct >= 1.0:
                             self.corners_sent = (self.track.anal.ver, now)
@@ -1260,6 +1324,7 @@ class Telemetry:
                     q.put(dumps(src.track.message()))
                     q.put(dumps(src.track.speed_message()))
                     q.put(dumps(src.track.corners_message()))
+                    q.put(dumps(src.track.surf_message()))
                 with src.lock:
                     src.clients.append(q)
                 try:

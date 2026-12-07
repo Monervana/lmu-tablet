@@ -234,14 +234,53 @@
     return out;
   }
 
+  // ------------------------------------------------------------ talaj: fu, fold, kavics, razoko
+  // A szerver 0,5 m-es vilag-racson kuldi, ahol mar jart kerek (fu / kavics csak ott, ahol valaki letert).
+  // Tipusonkent egy Path2D vilagkoordinataban; rajzolaskor a vilag -> kepernyo affin transzformacioval.
+  let surf = null;            // {paths: [null, fu, fold, kavics, razoko piros, razoko feher], n}
+  const SURF_COL = [null, "rgba(64,132,58,.85)", "rgba(128,92,58,.85)", "rgba(200,176,126,.88)", "#d9363e", "#f2f2f2"];
+  function setSurf(m) {
+    const c = m.c || [], cs = m.cell || 0.5, h = cs * 0.62;          // kis atfedes, hogy ne legyen hezag
+    const paths = SURF_COL.map(() => new Path2D());
+    let n = 0;
+    for (let i = 0; i + 2 < c.length; i += 3) {
+      const t = c[i + 2];
+      if (!paths[t]) continue;
+      paths[t].rect(c[i] * cs - h, c[i + 1] * cs - h, 2 * h, 2 * h);
+      n++;
+    }
+    const cnt = [0, 0, 0, 0, 0, 0];
+    for (let i = 2; i < c.length; i += 3) cnt[c[i]]++;
+    surf = { paths, n, cnt };
+    const lbl = $("#m-surf");
+    if (lbl) {
+      const parts = [];
+      if (cnt[4] + cnt[5]) parts.push(T("rázókő"));
+      if (cnt[1]) parts.push(T("fű"));
+      if (cnt[3]) parts.push(T("kavics"));
+      if (cnt[2]) parts.push(T("föld"));
+      lbl.textContent = parts.length ? T("Talaj: {x} (ahol már járt autó)", { x: parts.join(" · ") }) : T("Talaj: gyűjtés alatt");
+    }
+  }
+  function drawSurf(types) {
+    if (!surf || !surf.n || !geo) return;
+    const p0 = scr([0, 0]), px = scr([1, 0]), pz = scr([0, 1]);
+    ctx.save();
+    ctx.transform(px[0] - p0[0], px[1] - p0[1], pz[0] - p0[0], pz[1] - p0[1], p0[0], p0[1]);
+    for (const t of types) { ctx.fillStyle = SURF_COL[t]; ctx.fill(surf.paths[t]); }
+    ctx.restore();
+  }
+
   function drawTrack(pulse) {
     const n = track.n;
     const segs = segments();
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     const wide = track.edges && track.full && geo.s * 9 >= 7;     // eleg nagy-e a sav, hogy szelesen rajzoljuk
+    drawSurf([1, 2, 3]);                                          // fu, fold, kavics az aszfalt alatt
     if (wide) {
       // aszfaltsav a tanult szelekkel
-      segs.forEach(([a, b], si) => {
+      // eloszor az aszfalt (minden szektor), aztan a razoko, vegul a szelek vonala
+      const sides = segs.map(([a, b], si) => {
         const left = [], right = [];
         for (let i = a; i <= b; i++) {
           const k = i % n, [l, r] = track.edges[k];
@@ -254,6 +293,10 @@
         ctx.closePath();
         ctx.fillStyle = yellow ? `rgba(255,216,77,${0.35 + 0.25 * pulse})` : (segs.length === 3 ? ASPHALT[si] : ASPHALT[0]);
         ctx.fill();
+        return { left, right, yellow };
+      });
+      drawSurf([4, 5]);                                           // razoko az aszfalt folott
+      sides.forEach(({ left, right, yellow }) => {
         ctx.strokeStyle = yellow ? "#ffd84d" : "rgba(235,240,250,.85)";
         ctx.lineWidth = view.mode === "follow" ? 2 : 1.2;
         smoothPath(left); ctx.stroke();
@@ -278,6 +321,7 @@
         }
         ctx.stroke();
       });
+      drawSurf([4, 5]);
     }
     // celvonal + szektorhatarok + feliratok
     const tick = (bin, color, w) => {
@@ -469,6 +513,7 @@
     },
     onShow(tab) { visible = tab === "map"; if (visible) resize(); },
     onTrack(m) { setTrack(m); },
+    onSurf(m) { setSurf(m); },
     onSlow(m) {
       const now = performance.now();
       const seen = new Set();
