@@ -32,6 +32,7 @@
     $("#m-mode").classList.toggle("on", view.mode === "follow");
     $("#m-zoomrow").style.display = view.mode === "follow" ? "" : "none";
     $("#m-head").classList.toggle("on", view.headUp);
+    $("#m-raw").classList.toggle("on", !!view.raw);
   }
 
   // ------------------------------------------------------------ palya-adat
@@ -251,7 +252,7 @@
     }
     const cnt = [0, 0, 0, 0, 0, 0];
     for (let i = 2; i < c.length; i += 3) cnt[c[i]]++;
-    surf = { paths, n, cnt };
+    surf = { paths, n, cnt, feat: m.feat || null };
     const lbl = $("#m-surf");
     if (lbl) {
       const parts = [];
@@ -271,12 +272,73 @@
     ctx.restore();
   }
 
+  // tiszta palyaszel menti alakzatok (a szerver a talajcellakbol szamolja): kifuto foltok es razokovek
+  const RUN_COL = [null, "rgba(58,118,52,.9)", "rgba(120,88,56,.9)", "rgba(196,172,122,.92)"];
+  function sideRuns(arr) {               // [[kezdo, veg, ertek]]: egymast koveto azonos, nem 0 ertekek (korkorosen)
+    const n = track.n, out = [];
+    if (!arr || arr.length !== n) return out;
+    let b = 0;
+    while (b < n && arr[b]) b++;         // ures helyrol indulunk, hogy a celvonalon atnyulo darab egyben legyen
+    if (b === n) return [[0, n - 1, arr[0]]];
+    let i = 1;
+    while (i <= n) {
+      const v = arr[(b + i) % n];
+      if (!v) { i++; continue; }
+      let j = i;
+      while (j < n && arr[(b + j + 1) % n] === v) j++;
+      out.push([b + i, b + j, v]);
+      i = j + 1;
+    }
+    return out;
+  }
+  function bandPoly(o, a, b, inner, outer) {   // a palyaszeltol (inner..outer m, kifele +) sav az a..b szakaszon
+    const n = track.n, sg = o === 0 ? 1 : -1, A = [], B = [];
+    for (let i = a; i <= b + 1; i++) {
+      const k = i % n, e = track.edges[k][o];
+      A.push(scr(edgePt(k, e + sg * inner(k)))); B.push(scr(edgePt(k, e + sg * outer(k))));
+    }
+    return [A, B];
+  }
+  function drawRunoff(f) {
+    for (let o = 0; o < 2; o++) {
+      for (const [a, b, t] of sideRuns(f.rt[o])) {
+        const [A, B] = bandPoly(o, a, b, () => -0.2, (k) => f.re[o][k] || 1.5);
+        ctx.beginPath();
+        A.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        for (let i = B.length - 1; i >= 0; i--) ctx.lineTo(B[i][0], B[i][1]);
+        ctx.closePath(); ctx.fillStyle = RUN_COL[t]; ctx.fill();
+      }
+    }
+  }
+  function drawKerbs(f) {
+    const px = geo.s;                             // kepernyo-pont / meter
+    for (let o = 0; o < 2; o++) {
+      const has = f.kerb[o].map((w) => (w > 0 ? 1 : 0));
+      for (const [a, b] of sideRuns(has)) {
+        const n = track.n, sg = o === 0 ? 1 : -1, mid = [];
+        let wmax = 0;
+        for (let i = a; i <= b + 1; i++) {
+          const k = i % n, w = f.kerb[o][k] || f.kerb[o][(k + n - 1) % n] || 1.2;
+          wmax = Math.max(wmax, w);
+          mid.push(scr(edgePt(k, track.edges[k][o] + sg * (w - 0.3) / 2)));
+        }
+        const lw = Math.max(1.5, (wmax + 0.3) * px);
+        ctx.lineCap = "butt";
+        smoothPath(mid); ctx.strokeStyle = "#f2f2f2"; ctx.lineWidth = lw; ctx.setLineDash([]); ctx.stroke();
+        smoothPath(mid); ctx.strokeStyle = "#d9363e"; ctx.setLineDash([Math.max(2, 1.2 * px), Math.max(2, 1.2 * px)]); ctx.stroke();
+        ctx.setLineDash([]); ctx.lineCap = "round";
+      }
+    }
+  }
+
   function drawTrack(pulse) {
     const n = track.n;
     const segs = segments();
     ctx.lineJoin = "round"; ctx.lineCap = "round";
-    const wide = track.edges && track.full && geo.s * 9 >= 7;     // eleg nagy-e a sav, hogy szelesen rajzoljuk
-    drawSurf([1, 2, 3]);                                          // fu, fold, kavics az aszfalt alatt
+    const wide = track.edges && track.full && geo.s * 14 >= 6;    // eleg nagy-e a sav (~14 m), hogy szelesen rajzoljuk
+    const feat = surf && surf.feat;
+    if (view.raw) drawSurf([1, 2, 3]);                            // nyers talajcellak (fu, fold, kavics)
+    else if (wide && feat) drawRunoff(feat);                      // tiszta kifuto-foltok
     if (wide) {
       // aszfaltsav a tanult szelekkel
       // eloszor az aszfalt (minden szektor), aztan a razoko, vegul a szelek vonala
@@ -295,7 +357,8 @@
         ctx.fill();
         return { left, right, yellow };
       });
-      drawSurf([4, 5]);                                           // razoko az aszfalt folott
+      if (view.raw) drawSurf([4, 5]);                             // nyers razoko-cellak
+      else if (feat) drawKerbs(feat);                             // tiszta razoko-csikok a palyaszel menten
       sides.forEach(({ left, right, yellow }) => {
         ctx.strokeStyle = yellow ? "#ffd84d" : "rgba(235,240,250,.85)";
         ctx.lineWidth = view.mode === "follow" ? 2 : 1.2;
@@ -321,7 +384,7 @@
         }
         ctx.stroke();
       });
-      drawSurf([4, 5]);
+      if (view.raw) drawSurf([4, 5]);
     }
     // celvonal + szektorhatarok + feliratok
     const tick = (bin, color, w) => {
@@ -491,6 +554,7 @@
       $("#m-flip").addEventListener("click", () => { view.flip = !view.flip; saveView(); });
       $("#m-mode").addEventListener("click", () => { view.mode = view.mode === "follow" ? "full" : "follow"; saveView(); });
       $("#m-head").addEventListener("click", () => { view.headUp = !view.headUp; saveView(); });
+      $("#m-raw").addEventListener("click", () => { view.raw = !view.raw; saveView(); });
       $("#m-zin").addEventListener("click", () => { view.zoom = Math.min(12, view.zoom * 1.35); saveView(); });
       $("#m-zout").addEventListener("click", () => { view.zoom = Math.max(0.8, view.zoom / 1.35); saveView(); });
       syncControls();

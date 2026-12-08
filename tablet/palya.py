@@ -29,8 +29,8 @@ LOAD_VERS = (3, 4, 5)
 SURF_CELL = 0.5           # talaj-racs cellameret (m)
 SURF_CAT = {2: 1, 3: 2, 4: 3, 5: 4}   # LMU mSurfaceType -> 1 fu, 2 fold, 3 kavics, 4 razoko (0/1 aszfalt)
 GAME_SAMPLES = 40         # szakaszonkent ennyi (oldalhelyzet, jatek-kozepvonal, palyaszel) minta
-GAME_FIX_COVER = 0.92     # ennyi szakaszon kell eleg minta, hogy a palyaszeleket veglegesitsuk
-GAME_FIX_MIN = 6          # ... szakaszonkent legalabb ennyi
+GAME_FIX_COVER = 0.85     # ennyi szakaszon kell eleg minta, hogy a palyaszeleket veglegesitsuk
+GAME_FIX_MIN = 4          # ... szakaszonkent legalabb ennyi (a reseket interpolacio + simitas tolti ki)
 WIDTH_SAMPLES = 60        # szakaszonkent ennyi oldaliranyu eltetes (palyaszelesseg)
 ELEV_SAMPLES = 15
 CAR_HALF = 1.1            # az auto fel-szelessege: a kozeppontok burkolojahoz adjuk
@@ -122,9 +122,11 @@ class TrackMap:
         self.gsamp = [deque(maxlen=GAME_SAMPLES) for _ in range(n)]
         self.gedges = None              # rogzitett palyahatar vilagkoordinataban: [[bal x, z], [jobb x, z]] / szakasz
         self.gsign = None
+        self.gpart = None               # elozo sessionok felkesz jatek-mintai (vilag-kozeppont, bal, jobb, db) / szakasz
         # talaj-terkep: (ix, iz) -> [aszfalt, fu, fold, kavics, razoko] talalatszam (csak ahol volt nem-aszfalt)
         self.surf = {}
         self.surf_last = {}             # (auto, kerek) -> (x, z, kategoria, ido) a vonalmenti kitolteshez
+        self.surf_skip = set()          # boxban / box utcan / lassan halado autok (a box utca feluletet nem gyujtjuk)
         self.surf_ver = 0
         self._surf_cache = None
         self._geo = None
@@ -152,6 +154,8 @@ class TrackMap:
             self.loaded_elev = d.get("elev")
             self.loaded_edges = d.get("edges")
             self.gedges = d.get("gedges")
+            self.gpart = d.get("gpart") if not self.gedges else None
+            self.gsign = d.get("gsign")
             sf = d.get("surf")
             if sf and sf.get("cell") == SURF_CELL:
                 c = sf.get("c") or []
@@ -184,8 +188,12 @@ class TrackMap:
         if not self.key:
             return
         self._sectors(vehs)
+        self.surf_skip = {v["id"] for v in vehs if v["inPits"] or v.get("pitState", 0) >= 2 or v["control"] < 0
+                          or v["spd"] < 8}
         learn_geo = not (self.own_laps or self.loaded_pts)     # mar van jobb forras: csak magassag/szelesseg
         geo = self._geometry()
+        if geo and self.gpart and self.gsign and not self.gedges:
+            self._seed_gpart(geo)
         changed = False
         for v in vehs:
             # boxban / box utcan (a tavoli autoknal az mInPits nem mindig pontos, ezert a pitState is)
@@ -244,7 +252,11 @@ class TrackMap:
             return
         surf, last, C = self.surf, self.surf_last, SURF_CELL
         new = False
+        skip = self.surf_skip
         for vid, ws in contacts:
+            if vid in skip:
+                last.pop((vid, 0), None)
+                continue
             for k, (x, z, st) in enumerate(ws):
                 if st == 6 or (x == 0.0 and z == 0.0):
                     continue
@@ -275,6 +287,122 @@ class TrackMap:
             self.surf_ver += 1
             self._surf_cache = None
 
+    def features(self):
+        """A talajcellakbol tiszta, palyaszel menti alakzatok oldalankent (0 bal, 1 jobb), szakaszonkent:
+        kerb[o][b] = razoko kulso szelessege a palyaszeltol (m, 0 = nincs);
+        rt[o][b] = kifuto tipusa (0 nincs, 1 fu, 2 fold, 3 kavics), re[o][b] = kiterjedese a szeltol (m).
+        Rovid lyukakat kitolt, egy-ket szakaszos zajt eldob, a kiterjedest simitja."""
+        edges = self.extras()[1]
+        geo = self._geometry()
+        key = (self.surf_ver, id(edges), self.version)
+        if getattr(self, "_feat_key", None) == key:
+            return self._feat
+        self._feat_key, self._feat = key, None
+        if not geo or not edges or not self.surf:
+            return None
+        pts, nx, nz = geo
+        n = self.n
+        grid = {}
+        for b, p in enumerate(pts):
+            grid.setdefault((int(p[0] // 20), int(p[1] // 20)), []).append(b)
+        kerb = [[[] for _ in range(n)] for _ in range(2)]
+        cells = [[[] for _ in range(n)] for _ in range(2)]     # kifuto: (tavolsag a szeltol, tipus)
+        for (ix, iz), c in list(self.surf.items()):
+            t = max(range(1, 5), key=lambda i: c[i])
+            if c[t] < 2 or c[t] < c[0] * 0.6:
+                continue
+            x, z = ix * SURF_CELL, iz * SURF_CELL
+            gx, gz = int(x // 20), int(z // 20)
+            cand = [b for dx in (-1, 0, 1) for dz in (-1, 0, 1) for b in grid.get((gx + dx, gz + dz), ())]
+            if not cand:
+                continue
+            b = min(cand, key=lambda i: (x - pts[i][0]) ** 2 + (z - pts[i][1]) ** 2)
+            off = (x - pts[b][0]) * nx[b] + (z - pts[b][1]) * nz[b]
+            L, R = edges[b]
+            side = 0 if off > (L + R) / 2 else 1
+            d = off - L if side == 0 else R - off          # + = a palyaszelen kivul
+            if t == 4:
+                if -3.0 < d < 4.0:
+                    kerb[side][b].append(d)
+            elif -0.5 < d < 60:
+                cells[side][b].append((d, t))
+        # kifuto: csak a palyaszelhez kapcsolodo resz (a szeltol 3 m-en belul kezdodik, 3 m-nel nagyobb
+        # hezag nelkul) - igy egy tavolabbi utca / box utca nyoma nem lesz "kavicsagy"
+        run = [[[0, 0, 0, 0] for _ in range(n)] for _ in range(2)]
+        ext = [[[] for _ in range(n)] for _ in range(2)]
+        for o in range(2):
+            for b in range(n):
+                cs = sorted(cells[o][b])
+                if not cs or cs[0][0] > 3.0:
+                    continue
+                prev = cs[0][0]
+                for d, t in cs:
+                    if d - prev > 3.0:
+                        break
+                    run[o][b][t] += 1
+                    ext[o][b].append(d)
+                    prev = d
+
+        def runs_fix(mask, gap, minlen):
+            """Korkoros maszk: gap-nyi lyukak kitoltese, minlen-nel rovidebb szakaszok eldobasa."""
+            m = list(mask)
+            if not any(m):
+                return m
+            start = next(i for i in range(n) if not m[i]) if not all(m) else 0
+            i = 0
+            while i < n:                                  # lyukak
+                b = (start + i) % n
+                if not m[b]:
+                    j = i
+                    while j < n and not m[(start + j) % n]:
+                        j += 1
+                    if j - i <= gap and i > 0 and j < n:
+                        for k in range(i, j):
+                            m[(start + k) % n] = True
+                    i = j
+                else:
+                    i += 1
+            i = 0
+            while i < n:                                  # rovid darabok
+                b = (start + i) % n
+                if m[b]:
+                    j = i
+                    while j < n and m[(start + j) % n]:
+                        j += 1
+                    if j - i < minlen:
+                        for k in range(i, j):
+                            m[(start + k) % n] = False
+                    i = j
+                else:
+                    i += 1
+            return m
+
+        out = {"kerb": [], "rt": [], "re": []}
+        for o in range(2):
+            km = runs_fix([bool(v) for v in kerb[o]], 3, 2)
+            kw = [round(min(2.5, max(1.0, sorted(v)[int(len(v) * 0.9)])), 1) if v else 0 for v in kerb[o]]
+            kw = [kw[b] if kw[b] else (1.2 if km[b] else 0) for b in range(n)]
+            out["kerb"].append([kw[b] if km[b] else 0 for b in range(n)])
+            rm = runs_fix([sum(run[o][b]) > 0 for b in range(n)], 4, 3)
+            typ, ex = [0] * n, [None] * n
+            for b in range(n):
+                if run[o][b] != [0, 0, 0, 0]:
+                    typ[b] = max(range(1, 4), key=lambda t: run[o][b][t])
+                    ex[b] = max(ext[o][b])
+            # lyukak tipusa / kiterjedese a szomszedokbol; kiterjedes simitva
+            exf = self._fill([e if rm[b] else None for b, e in enumerate(ex)]) if any(rm) else [0] * n
+            exs = self._smooth1(exf, 2.0) if any(rm) else exf
+            last = 0
+            for b in list(range(n)) * 2:
+                if typ[b]:
+                    last = typ[b]
+                elif rm[b] and last:
+                    typ[b] = last
+            out["rt"].append([typ[b] if rm[b] else 0 for b in range(n)])
+            out["re"].append([round(max(1.5, exs[b] + 1.0), 1) if rm[b] else 0 for b in range(n)])
+        self._feat = out
+        return out
+
     def surf_message(self):
         """A kirajzolando talajcellak: [ix, iz, tipus, ...]; tipus 1 fu, 2 fold, 3 kavics, 4 / 5 razoko piros / feher
         (a csikozas a kor menti tavolsagbol, ~1,2 m-enkent)."""
@@ -303,7 +431,7 @@ class TrackMap:
                     t = 4 + stripe
                 out += (ix, iz, t)
             self._surf_cache = out
-        return {"t": "surf", "cell": SURF_CELL, "c": self._surf_cache}
+        return {"t": "surf", "cell": SURF_CELL, "c": self._surf_cache, "feat": self.features()}
 
     def _sectors(self, vehs):
         had = (len(self.s1) >= 3, len(self.s2) >= 3)
@@ -545,6 +673,45 @@ class TrackMap:
         self._extra_cache = (elev, edges)
         return self._extra_cache
 
+    def _seed_gpart(self, geo):
+        """Az elozo sessionok felkesz mintai mintakent vissza (a sajat ivhez kepest, a mostani geometriaval)."""
+        pts, nx, nz = geo
+        sg = self.gsign
+        for b, g in enumerate(self.gpart):
+            if not g or b >= self.n:
+                continue
+            cx, cz, wl, wr, k = g
+            c = (cx - pts[b][0]) * nx[b] + (cz - pts[b][1]) * nz[b]
+            for _ in range(min(k, 4)):
+                self.gsamp[b].append((c + 2.0, sg * 2.0, wl))
+                self.gsamp[b].append((c - 2.0, -sg * 2.0, wr))
+        self.gpart = None
+
+    def _gpart_now(self):
+        """A mostani (meg nem rogzitett) jatek-mintak tomoren, vilagkoordinataban - mentesre."""
+        if self.gpart:                  # meg nem toltottuk vissza: valtozatlanul megtartjuk
+            return self.gpart
+        geo = self._geometry()
+        if self.gedges or not geo or not self.gsign:
+            return None
+        pts, nx, nz = geo
+        sg, out = self.gsign, []
+        for b, d in enumerate(self.gsamp):
+            if len(d) < 2:
+                out.append(None)
+                continue
+            c = statistics.median([o - sg * p for o, p, _ in d])
+            lft = [e for _, p, e in d if sg * p > 0.3]
+            rgt = [e for _, p, e in d if sg * p < -0.3]
+            wl = statistics.median(lft) if lft else (statistics.median(rgt) if rgt else None)
+            wr = statistics.median(rgt) if rgt else wl
+            if wl is None:
+                out.append(None)
+                continue
+            out.append([round(pts[b][0] + nx[b] * c, 2), round(pts[b][1] + nz[b] * c, 2), round(wl, 2), round(wr, 2),
+                        min(len(d) // 2, 4)])
+        return out if any(out) else None
+
     def _game_edges(self):
         """Palyahatar a jatek kozepvonalabol (mPathLateral) es palyaszeleibol (mTrackEdge), a sajat ivhez
         kepesti [bal, jobb] eltolaskent. Ha mar rogzitett (gedges), abbol; kulonben a mintakbol, es ha eleg
@@ -593,9 +760,10 @@ class TrackMap:
                 WR[b] = WR[b] if WR[b] is not None else WL[b]
         if sum(1 for v in C if v is not None) < n * 0.5:
             return None
-        C = self._smooth1(self._fill(C), 2.0)
-        WL = self._smooth1(self._fill(WL), 2.0)
-        WR = self._smooth1(self._fill(WR), 2.0)
+        # a kozepvonal kicsit, a felszelesseg erosebben simitva (a valodi palya szelessege lassan valtozik)
+        C = self._smooth1(self._fill(C), 3.0)
+        WL = self._smooth1(self._fill(WL), 5.0)
+        WR = self._smooth1(self._fill(WR), 5.0)
         width = statistics.median([a + b for a, b in zip(WL, WR)])
         if not 6.0 <= width <= 40.0:
             return None                 # valoszinutlen adat: marad a forgalombol tanult sav
@@ -684,7 +852,8 @@ class TrackMap:
                 json.dump({"ver": VER, "track": self.key[0], "length": self.length, "n": self.n, "bin": BIN,
                            "source": "own" if self.own_laps else "field", "own_laps": self.own_laps,
                            "s1": s1, "s2": s2, "pts": self.points(), "elev": self.extras()[0],
-                           "edges": self.extras()[1], "gedges": self.gedges, "corners": self.anal.apexes or None,
+                           "edges": self.extras()[1], "gedges": self.gedges, "gpart": self._gpart_now(),
+                           "gsign": self.gsign, "corners": self.anal.apexes or None,
                            "surf": {"cell": SURF_CELL, "c": [v for (ix, iz), c in list(self.surf.items()) if sum(c[1:]) >= 2
                                                              for v in (ix, iz, *c)]}},
                           f, separators=(",", ":"))

@@ -1025,8 +1025,9 @@ class Telemetry:
                         while self.track.key and self.track.anal.new_traces:   # kor vege: a kor teljes gorbeje
                             self.broadcast(self.track.anal.new_traces.pop(0))
                         sk, sv, st = self.surf_sent
-                        if self.track.key and (sk != self.track.key or (self.track.surf_ver != sv and now - st >= 10)):
-                            self.surf_sent = (self.track.key, self.track.surf_ver, now)
+                        sver = (self.track.surf_ver, self.track.version)
+                        if self.track.key and (sk != self.track.key or (sver != sv and now - st >= 10)):
+                            self.surf_sent = (self.track.key, sver, now)
                             self.broadcast(self.track.surf_message())
                         cv, ct = self.corners_sent
                         if self.track.key and self.track.anal.ver != cv and now - ct >= 1.0:
